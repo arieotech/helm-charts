@@ -68,8 +68,17 @@ spec:
             - /keda-adapter
           args:
             - --secure-port={{ .Values.metricsApiServer.port }}
-            - --logtostderr=true
-            - --v={{ .Values.metricsApiServer.logLevel }}
+            ## KEDA 2.20+ logs through zap like the operator; the klog-era --logtostderr
+            ## and --v flags are deprecated no-op shims upstream (cmd/adapter/main.go @
+            ## v2.21.2) and --logtostderr=true would force the console encoder, so they
+            ## are no longer passed.
+            - --zap-log-level={{ .Values.metricsApiServer.logLevel }}
+            - --zap-encoder={{ .Values.operator.logEncoder }}
+            - --zap-time-encoding={{ .Values.operator.logTimeFormat }}
+            ## The adapter's built-in default is keda-operator.<ns>.svc.cluster.local:9666,
+            ## which only resolves when the release is named "keda" and the cluster domain
+            ## is cluster.local. Point it at this release's operator Service explicitly.
+            - --metrics-service-address={{ include "keda.fullname" . }}-operator.{{ .Release.Namespace }}.svc.{{ .Values.clusterDomain }}:9666
             ## Required — without --cert-dir, this binary's TLS cert directory falls
             ## back to a k8s.io/apiserver default of apiserver.local.config/certificates,
             ## which nothing populates, and it crashes trying to read ca.crt from
@@ -87,6 +96,9 @@ spec:
               value: "3000"
             - name: KEDA_HTTP_MIN_TLS_VERSION
               value: "TLS12"
+            ## See deployment-operator.yaml — KEDA's own service TLS floor (KEDA 2.20+).
+            - name: KEDA_SERVICE_MIN_TLS_VERSION
+              value: {{ .Values.tls.serviceMinVersion | quote }}
             ## Required — the adapter calls the same pkg/util.GetWatchNamespaces() as the
             ## operator and exits fatally if this isn't present at all, even set to "".
             ## Kept in sync with operator.watchNamespace since both watch the same CRs.
@@ -113,7 +125,7 @@ spec:
               protocol: TCP
             {{- end }}
           ## Verified against KEDA's own upstream deployment manifest
-          ## (config/metrics-server/deployment.yaml @ v2.16.0): the adapter serves
+          ## (config/metrics-server/deployment.yaml @ v2.21.2): the adapter serves
           ## /healthz and /readyz on the secure API port over HTTPS — there is no
           ## separate plain-HTTP health port. kubelet's httpGet probe does not verify
           ## the server certificate, so the self-signed cert here is not a problem.

@@ -70,7 +70,71 @@
         },
         "logTimeFormat": {
           "type": "string",
-          "enum": ["epoch", "millis", "nano", "iso8601", "rfc3339", "rfc3339nano"]
+          "enum": ["epoch", "millis", "nanos", "iso8601", "rfc3339", "rfc3339nano"],
+          "description": "controller-runtime zap time encoding. 'nanos' (not 'nano') is the accepted spelling; any other value makes the binary exit at startup."
+        },
+        "watchLabelSelector": {
+          "type": "string",
+          "description": "Kubernetes label selector limiting reconciled ScaledObjects/ScaledJobs (WATCH_LABEL_SELECTOR, KEDA 2.21). Empty = no filter."
+        },
+        "watchLabelSelectorForTriggerAuth": {
+          "type": "string",
+          "description": "Kubernetes label selector limiting reconciled (Cluster)TriggerAuthentications (WATCH_LABEL_SELECTOR_FOR_TRIGGERAUTH, KEDA 2.21). Empty = no filter."
+        },
+        "leaderElectionID": {
+          "type": "string",
+          "description": "Leader-election Lease name (--leader-election-id). Empty keeps the binary default operator.keda.sh."
+        },
+        "serviceAccountTokens": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["enforce-audience", "legacy"],
+              "description": "KEDA 2.21 service account token audience policy (CVE-2026-77524). legacy is an insecure escape hatch."
+            },
+            "additionalAllowedAudiences": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "uniqueItems": true
+            },
+            "creationRoles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "namespace": { "type": "string", "minLength": 1 },
+                  "audience": { "type": "string", "minLength": 1 }
+                },
+                "required": ["name", "namespace"],
+                "additionalProperties": false
+              }
+            },
+            "allowAllTokenCreation": { "type": "boolean" }
+          },
+          "required": ["mode"],
+          "additionalProperties": false
+        },
+        "vault": {
+          "type": "object",
+          "properties": {
+            "kubernetesAuth": {
+              "type": "object",
+              "properties": {
+                "audience": {
+                  "type": "string",
+                  "description": "Audience of the dedicated projected Vault login token. Empty disables the projection."
+                },
+                "projectedTokenMountPath": {
+                  "type": "string",
+                  "description": "Directory the token is mounted in (<path>/token). Empty disables the projection."
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
         }
       }
     },
@@ -118,8 +182,8 @@
         "extraEnv": { "type": "array" },
         "logLevel": {
           "type": "string",
-          "pattern": "^[0-9]+$",
-          "description": "klog verbosity passed as --v=<value> (cmd/adapter, unlike the operator's zap-based debug/info/error levels above) — must be a non-negative integer, not a level name."
+          "pattern": "^(debug|info|error|[1-9][0-9]*)$",
+          "description": "zap log level passed as --zap-log-level (KEDA 2.20+ adapter): debug, info, error, or an integer greater than 0. The klog verbosity integer used by chart 0.1.x (e.g. \"0\") is rejected."
         }
       }
     },
@@ -170,6 +234,25 @@
     },
     "nameOverride": { "type": "string" },
     "fullnameOverride": { "type": "string" },
+    "clusterDomain": { "type": "string", "minLength": 1 },
+    "tls": {
+      "type": "object",
+      "properties": {
+        "serviceMinVersion": {
+          "type": "string",
+          "enum": ["TLS12", "TLS13"],
+          "description": "KEDA_SERVICE_MIN_TLS_VERSION for the operator, Metrics API Server and Admission Webhooks."
+        }
+      },
+      "additionalProperties": false
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "aggregateToDefaultRoles": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
     "serviceAccount": {
       "type": "object",
       "properties": {

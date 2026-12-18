@@ -73,6 +73,9 @@ spec:
             - --metrics-bind-address=0
             {{- end }}
           env:
+            ## See deployment-operator.yaml — KEDA's own service TLS floor (KEDA 2.20+).
+            - name: KEDA_SERVICE_MIN_TLS_VERSION
+              value: {{ .Values.tls.serviceMinVersion | quote }}
             - name: POD_NAME
               valueFrom:
                 fieldRef:

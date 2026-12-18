@@ -2,7 +2,7 @@
 ## Registers the admission webhooks with the API server. Without this, the
 ## admission-webhooks Deployment/Service run but never receive any admission
 ## requests — see service-admission-webhooks.yaml. Matches upstream KEDA's
-## config/webhooks/validation_webhooks.yaml (github.com/kedacore/keda @ v2.16.0).
+## config/webhooks/validation_webhooks.yaml (github.com/kedacore/keda @ v2.21.2).
 ## caBundle is intentionally never set here: the operator's cert rotator
 ## (deployment-operator.yaml's --enable-cert-rotation, which is passed this exact
 ## resource's name via --validating-webhook-name) auto-patches it in shortly after
