@@ -1164,6 +1164,62 @@ entries:
   otel-collector:
   - annotations:
       artifacthub.io/changes: |
+        - kind: changed
+          description: Bump OpenTelemetry Collector (contrib) from 0.154.0 to 0.167.0
+        - kind: fixed
+          description: PrometheusRule dropped-data alerts now use the memory_limiter refused counters (renamed upstream in 0.155.0); the previous processor_dropped metrics no longer exist
+        - kind: changed
+          description: Docs and NOTES use the otlp_grpc exporter name instead of the deprecated otlp alias
+        - kind: deprecated
+          description: The batch processor in the default pipelines is deprecated upstream as of 0.167.0 and logs a migration warning; it still works and will be replaced in a later chart release
+      artifacthub.io/images: |
+        - name: otel-collector
+          image: otel/opentelemetry-collector-contrib:0.167.0
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: OpenTelemetry Collector documentation
+          url: https://opentelemetry.io/docs/collector/
+        - name: Upstream issue — incomplete default image
+          url: https://github.com/open-telemetry/opentelemetry-helm-charts/issues/1055
+      artifacthub.io/prerelease: "false"
+      artifacthub.io/recommendations: |
+        - url: https://artifacthub.io/packages/helm/arieotech/keycloak
+    apiVersion: v2
+    appVersion: 0.167.0
+    created: "2026-12-18T12:45:11.824822235Z"
+    dependencies:
+    - name: arieotech-lib
+      repository: file://../arieotech-lib
+      version: 0.2.0
+    description: 'Production-grade OpenTelemetry Collector. Fixes the incomplete default
+      image (upstream issue #1055), adds full JSON Schema validation, Istio Ambient
+      Mesh support, PSA restricted-mode security, and SOC2/DPDP compliance defaults.
+      Supports Deployment and DaemonSet modes. '
+    digest: 0fe0424a2c77b10d59b3b2be1d0b1513e44f24bba00f4b136d137c999e5e567d
+    home: https://opentelemetry.io/docs/collector/
+    icon: https://opentelemetry.io/img/logos/opentelemetry-horizontal-color.svg
+    keywords:
+    - opentelemetry
+    - otel
+    - observability
+    - tracing
+    - metrics
+    - logs
+    - otlp
+    maintainers:
+    - email: helm@arieotech.com
+      name: Arieotech
+      url: https://arieotech.com
+    name: otel-collector
+    sources:
+    - https://github.com/arieotech/helm-charts/tree/main/charts/otel-collector
+    - https://github.com/open-telemetry/opentelemetry-collector-contrib
+    type: application
+    urls:
+    - https://github.com/arieotech/helm-charts/releases/download/otel-collector-0.2.0/otel-collector-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/changes: |
         - kind: added
           description: Initial release — production OpenTelemetry Collector with full JSON Schema, Istio Ambient, SOC2/DPDP defaults
       artifacthub.io/images: |
@@ -1212,4 +1268,4 @@ entries:
     urls:
     - https://github.com/arieotech/helm-charts/releases/download/otel-collector-0.1.0/otel-collector-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-18T12:43:55.849769349Z"
+generated: "2026-12-18T12:45:11.82487287Z"
