@@ -1,5 +1,5 @@
 {{- if .Values.rbac.create }}
-## Controller ClusterRole. Matches the upstream Karpenter 1.14.0 core ClusterRole
+## Controller ClusterRole. Matches the upstream Karpenter 1.14.5 core ClusterRole
 ## (aws/karpenter-provider-aws charts/karpenter/templates/clusterrole-core.yaml).
 ## Write access to Leases lives in the namespaced Role (role.yaml), not here — the
 ## controller only writes its own leader-election Lease in its own namespace.

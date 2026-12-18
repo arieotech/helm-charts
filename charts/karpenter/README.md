@@ -1,6 +1,6 @@
 # karpenter
 
-Production-grade [Karpenter](https://karpenter.sh) **1.14.0** (LTS) chart for AWS/EKS
+Production-grade [Karpenter](https://karpenter.sh) **1.14.5** (LTS) chart for AWS/EKS
 node autoscaling — security-hardened, GitOps-safe, and fully schema-validated.
 
 > **Ships no CRDs by design.** Install the [`karpenter-crds`](../karpenter-crds) chart
@@ -53,7 +53,7 @@ Then create a `NodePool` + `EC2NodeClass` — see the
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `image.tag` | `1.14.0` | Controller image tag (`digest` wins if set; `latest` is rejected by the schema). |
+| `image.tag` | `1.14.5` | Controller image tag (`digest` wins if set; `latest` is rejected by the schema). |
 | `replicaCount` | `2` | Leader-elected; one active, one standby. |
 | `settings.clusterName` | `""` | **Required.** EKS cluster name. |
 | `settings.clusterEndpoint` | `""` | EKS API endpoint; auto-discovered on EKS when empty. |
@@ -94,7 +94,7 @@ CR validation is enforced by CEL rules embedded in the CRDs.
 
 ## Compatibility
 
-- Karpenter **1.14.0** (LTS, supported through July 2027).
+- Karpenter **1.14.5** (LTS, supported through July 2027).
 - Kubernetes ≥ 1.25 (`KUBERNETES_MIN_VERSION` is set to `1.19.0-0` for the controller's
   own gate, but PSA restricted + the CRD schemas target modern clusters).
 

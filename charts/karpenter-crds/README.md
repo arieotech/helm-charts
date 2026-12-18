@@ -1,6 +1,6 @@
 # karpenter-crds
 
-CRD-only companion chart for [Karpenter](https://karpenter.sh) **1.14.0**. Installs the
+CRD-only companion chart for [Karpenter](https://karpenter.sh) **1.14.5**. Installs the
 Karpenter CustomResourceDefinitions as **Helm-managed** resources so they can be
 versioned, upgraded, and rolled back independently of the Karpenter controller.
 
@@ -35,7 +35,7 @@ Splitting the CRDs into their own chart:
 | `CapacityBuffer` | `autoscaling.x-k8s.io/v1beta1` | Namespaced |
 
 CRD schemas are vendored **verbatim** from `aws/karpenter-provider-aws` at tag
-`v1.14.0` — only `metadata.labels` and `metadata.annotations` are templated.
+`v1.14.5` — only `metadata.labels` and `metadata.annotations` are templated.
 
 ## Install
 
@@ -74,7 +74,7 @@ helm upgrade karpenter arieotech/karpenter -n kube-system
 
 ## Production checklist
 
-- [x] CRD schemas vendored verbatim from a pinned upstream tag (`v1.14.0`).
+- [x] CRD schemas vendored verbatim from a pinned upstream tag (`v1.14.5`).
 - [x] `helm.sh/resource-policy: keep` on by default — safe teardown.
 - [x] GitOps/ArgoCD-safe (templated, reconcilable, sync-wave friendly).
 - [ ] Install this chart **before** the controller chart.

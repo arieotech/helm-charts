@@ -11,7 +11,7 @@ global:
 image:
   registry: public.ecr.aws
   repository: karpenter/controller
-  tag: "1.14.0"
+  tag: "1.14.5"
   digest: ""
   pullPolicy: IfNotPresent
 
@@ -109,7 +109,7 @@ settings:
   batchMaxDuration: "10s"
   batchIdleDuration: "1s"
   ## Feature gates — keys are passed verbatim as Karpenter Go feature-gate names, so
-  ## keep them PascalCase. Defaults mirror upstream 1.14.0. `drift` is intentionally
+  ## keep them PascalCase. Defaults mirror upstream 1.14.5. `drift` is intentionally
   ## absent: drift detection is GA/always-on in v1 (no toggle).
   featureGates:
     ReservedCapacity: true

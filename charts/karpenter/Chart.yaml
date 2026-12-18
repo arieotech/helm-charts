@@ -6,10 +6,10 @@ description: >
   static CRDs that confuse ArgoCD diffing (upstream #6847). PSA restricted-mode,
   NetworkPolicy enabled by default, full JSON Schema validation, least-privilege RBAC,
   PodDisruptionBudget, ServiceMonitor/PrometheusRule, SOC2/DPDP defaults, and Istio
-  Ambient Mesh support. Targets Karpenter 1.14.0 (LTS).
+  Ambient Mesh support. Targets Karpenter 1.14.5 (LTS).
 type: application
-version: 0.1.0
-appVersion: "1.14.0"
+version: 0.1.1
+appVersion: "1.14.5"
 keywords:
   - karpenter
   - autoscaling
@@ -37,16 +37,25 @@ annotations:
   artifacthub.io/prerelease: "false"
   artifacthub.io/operator: "true"
   artifacthub.io/changes: |
-    - kind: added
+    - kind: changed
       description: >
-        Initial release — production-grade Karpenter 1.14.0 controller. GitOps-safe CRD
-        separation (upstream #6847), PSA restricted-mode, NetworkPolicy enabled by default,
-        least-privilege RBAC (ClusterRole + namespaced leases/dns Roles), JSON Schema
-        validation, PodDisruptionBudget, ServiceMonitor/PrometheusRule, SOC2/DPDP defaults,
-        and Istio Ambient support.
+        Bump Karpenter controller image to 1.14.5 (latest 1.14 LTS patch). No template,
+        values, RBAC or CRD changes required — the upstream chart only changed the image tag.
+    - kind: fixed
+      description: >
+        Picks up upstream 1.14.1-1.14.5 fixes, including launching only from launch
+        templates the controller created and SpotMaxPriceTooLow classified as an ICE error.
+    - kind: security
+      description: >
+        Upstream 1.14.2-1.14.4 rebuilt on newer Go and golang.org/x dependencies to address
+        reported vulnerabilities.
+    - kind: changed
+      description: >
+        Upstream 1.14.4 behaviour change — EC2NodeClass selector terms with an empty tags map,
+        name or ssmParameter are now ignored. Remove empty selector values before upgrading.
   artifacthub.io/images: |
     - name: karpenter-controller
-      image: public.ecr.aws/karpenter/controller:1.14.0
+      image: public.ecr.aws/karpenter/controller:1.14.5
   artifacthub.io/recommendations: |
     - url: https://artifacthub.io/packages/helm/arieotech/karpenter-crds
   artifacthub.io/links: |
