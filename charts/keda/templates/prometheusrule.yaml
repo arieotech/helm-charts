@@ -31,12 +31,12 @@ spec:
               replicas for more than 5 minutes. Event-driven autoscaling is offline.
 
         ## Alert when the operator cannot reconcile ScaledObjects. increase(), not a
-        ## raw counter > 0 — keda_scaledobject_errors_total is monotonically
+        ## raw counter > 0 — keda_scaled_object_errors_total is monotonically
         ## increasing, so a bare `> 0` check would fire forever after the first error
         ## ever recorded, not just recent ones.
         - alert: KedaScaledObjectError
           expr: |
-            increase(keda_scaledobject_errors_total[5m]) > 0
+            increase(keda_scaled_object_errors_total[5m]) > 0
           for: 5m
           labels:
             severity: warning
@@ -47,19 +47,25 @@ spec:
               {{ "{{" }} $labels.namespace {{ "}}" }} has accumulated {{ "{{" }} $value {{ "}}" }}
               reconciliation errors. Check KEDA operator logs.
 
-        ## Alert when triggers are reporting errors. Same increase() reasoning as
-        ## KedaScaledObjectError above — keda_trigger_totals is a counter.
-        - alert: KedaTriggerAuthenticationError
+        ## Alert when individual scalers fail to fetch metrics (bad credentials,
+        ## unreachable trigger source, rejected token audience after the KEDA 2.21
+        ## CVE-2026-77524 fix, ...). keda_scaler_detail_errors_total is the per-scaler
+        ## error counter (pkg/metricscollector/prommetrics.go @ v2.21.2); the
+        ## keda_trigger_totals metric used before was removed in KEDA 2.17 and only
+        ## ever counted registered triggers, not errors.
+        - alert: KedaScalerErrors
           expr: |
-            increase(keda_trigger_totals{type="error"}[5m]) > 0
+            increase(keda_scaler_detail_errors_total[5m]) > 0
           for: 5m
           labels:
             severity: warning
           annotations:
-            summary: "KEDA trigger authentication errors"
+            summary: "KEDA scaler errors"
             description: >
-              KEDA trigger of type {{ "{{" }} $labels.type {{ "}}" }} is reporting errors.
-              Verify TriggerAuthentication secrets are correctly configured.
+              Scaler {{ "{{" }} $labels.scaler {{ "}}" }} (trigger {{ "{{" }} $labels.triggerIndex {{ "}}" }})
+              of {{ "{{" }} $labels.type {{ "}}" }} {{ "{{" }} $labels.scaledObject {{ "}}" }} in namespace
+              {{ "{{" }} $labels.namespace {{ "}}" }} is failing to fetch metrics. Check the
+              trigger source, its TriggerAuthentication and the KEDA operator logs.
 
     - name: keda.metricsapiserver.rules
       rules:

@@ -6,6 +6,76 @@ Chart versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [0.2.0] — 2026-12-18
+
+KEDA **2.16.0 → 2.21.2** (five minor releases). Read the "0.1.x → 0.2.0" section of the
+README before upgrading. Upgrade `keda-crds` to 0.2.0 first.
+
+### Security
+- KEDA 2.21.2 includes the upstream fixes for
+  [CVE-2026-77524 / GHSA-637c-6jxx-4rwm](https://github.com/kedacore/keda/security/advisories/GHSA-637c-6jxx-4rwm)
+  (service account token audiences),
+  [GHSA-g2j2-cwr8-7p65](https://github.com/kedacore/keda/security/advisories/GHSA-g2j2-cwr8-7p65)
+  (MySQL `allowAllFiles`),
+  [GHSA-cq2x-jhr2-mfr4](https://github.com/kedacore/keda/security/advisories/GHSA-cq2x-jhr2-mfr4)
+  (restricted secret access) and
+  [GHSA-3873-j865-m24m](https://github.com/kedacore/keda/security/advisories/GHSA-3873-j865-m24m)
+  (operator ↔ metrics-server gRPC now trusts only the configured CA; this chart's
+  self-generated certificates are unaffected).
+- New `operator.serviceAccountTokens` values: `mode` (`enforce-audience` default, or
+  `legacy`), `additionalAllowedAudiences`, `creationRoles` (per-ServiceAccount
+  `serviceaccounts/token` Role/RoleBinding plus audience mapping in
+  `KEDA_SERVICE_ACCOUNT_TOKEN_AUDIENCES`) and `allowAllTokenCreation` (opt-in, off).
+  Rendering fails on combinations the operator rejects (legacy mode with audiences,
+  duplicate mappings, audiences set both in values and `operator.extraEnv`).
+- New `operator.vault.kubernetesAuth` values: the operator now gets a dedicated projected
+  token (audience `vault`, mounted at `/var/run/secrets/keda-vault`) and
+  `--vault-kubernetes-auth-token-file` points at it. Set `audience: ""` to skip it.
+- `KEDA_SERVICE_MIN_TLS_VERSION` pinned to `TLS13` (`tls.serviceMinVersion`) on the operator,
+  Metrics API Server and Admission Webhooks. Without it the service TLS floor fell back to
+  `KEDA_HTTP_MIN_TLS_VERSION` (`TLS12`).
+
+### Changed
+- Images bumped to `ghcr.io/kedacore/keda`, `keda-metrics-apiserver` and
+  `keda-admission-webhooks` `2.21.2`; `appVersion` 2.21.2; `kubeVersion: >=1.23.0-0` added
+  (same floor as the official chart; upstream tests 2.21 against Kubernetes 1.34–1.36).
+- Operator `ClusterRole` brought back in line with upstream `config/rbac/role.yaml` @ v2.21.2:
+  events on both `""` and `events.k8s.io` (2.20 moved event recording, #7781/#7922),
+  `apps/replicasets` list/watch, `discovery.k8s.io/endpointslices` get/list/watch, and the
+  `limitranges` and `external` entries upstream already had.
+- Admission Webhooks `ClusterRole` gains what the 2.21.2 validator reads: HPAs (list/watch),
+  Deployments/StatefulSets (get/list/watch), LimitRanges (list) and `events.k8s.io` events.
+- **Breaking:** the Metrics API Server now logs through zap (`--zap-log-level`,
+  `--zap-encoder`, `--zap-time-encoding`) like the other components. The klog flags
+  `--logtostderr`/`--v` are deprecated upstream and `--logtostderr=true` forced the console
+  encoder. `metricsApiServer.logLevel` is now `debug`/`info`/`error`/integer > 0 (default
+  `info`); the old klog value `"0"` fails schema validation. Encoder and time format follow
+  `operator.logEncoder`/`operator.logTimeFormat`, so its logs are JSON by default too.
+- Operator passes `--enable-webhook-patching` tied to `admissionWebhooks.enabled`, so it no
+  longer tries to patch a `ValidatingWebhookConfiguration` the chart did not create.
+- **Breaking (alerts):** `KedaTriggerAuthenticationError` replaced by `KedaScalerErrors`
+  (`increase(keda_scaler_detail_errors_total[5m]) > 0`).
+
+### Added
+- `operator.watchLabelSelector` / `operator.watchLabelSelectorForTriggerAuth`
+  (`WATCH_LABEL_SELECTOR*`, KEDA 2.21 controller sharding) to go with `watchNamespace`.
+- `operator.leaderElectionID` (`--leader-election-id`, KEDA 2.20).
+- `clusterDomain` (default `cluster.local`), passed as `--k8s-cluster-domain`.
+- `rbac.aggregateToDefaultRoles` (default `false`): `<fullname>-edit`/`<fullname>-view`
+  ClusterRoles aggregated into the built-in `admin`/`edit`/`view` roles (KEDA 2.21, #7872).
+- README: KEDA 2.21 service account token audience guide and a 0.1.x → 0.2.0 upgrade
+  section listing the scaler settings removed between 2.17 and 2.21.2.
+
+### Fixed
+- The Metrics API Server dialled the binary's default operator address
+  (`keda-operator.<ns>.svc.cluster.local:9666`), which only exists when the release is named
+  `keda`. It now uses `--metrics-service-address=<fullname>-operator.<ns>.svc.<clusterDomain>:9666`.
+- `PrometheusRule` queried `keda_scaledobject_errors_total`, which KEDA never exported (the
+  metric is `keda_scaled_object_errors_total`), and `keda_trigger_totals`, which was removed
+  in KEDA 2.17 and counted registered triggers rather than errors.
+- `operator.logTimeFormat` schema allowed `nano`, which controller-runtime rejects at
+  startup; the accepted spelling is `nanos`.
+
 ## [0.1.0] — 2026-05-21
 
 ### Added

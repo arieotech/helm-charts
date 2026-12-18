@@ -1,3 +1,6 @@
+{{- include "keda.validateServiceAccountTokens" . -}}
+{{- $tokenAudiences := include "keda.serviceAccountTokenAudiences" . | fromJsonArray -}}
+{{- $vault := .Values.operator.vault.kubernetesAuth -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -45,6 +48,11 @@ spec:
             - /keda
           args:
             - --leader-elect
+            {{- with .Values.operator.leaderElectionID }}
+            ## KEDA 2.20+ (upstream #7564): override the leader-election Lease name so
+            ## several independently scoped operators can share one namespace.
+            - --leader-election-id={{ . }}
+            {{- end }}
             - --zap-log-level={{ .Values.operator.logLevel }}
             - --zap-encoder={{ .Values.operator.logEncoder }}
             - --zap-time-encoding={{ .Values.operator.logTimeFormat }}
@@ -66,6 +74,16 @@ spec:
             - --metrics-server-service-name={{ include "keda.fullname" . }}-metrics-apiserver
             - --webhooks-service-name={{ include "keda.fullname" . }}-admission-webhooks
             - --validating-webhook-name={{ include "keda.fullname" . }}-admission
+            - --k8s-cluster-domain={{ .Values.clusterDomain }}
+            ## KEDA 2.20+: don't patch a ValidatingWebhookConfiguration this chart did not
+            ## render (the operator otherwise logs errors looking for it).
+            - --enable-webhook-patching={{ .Values.admissionWebhooks.enabled }}
+            ## KEDA 2.21 (CVE-2026-77524 / GHSA-637c-6jxx-4rwm): enforce-audience is the
+            ## binary default; legacy is an insecure, operator-wide escape hatch.
+            - --service-account-token-mode={{ .Values.operator.serviceAccountTokens.mode }}
+            {{- if and $vault.audience $vault.projectedTokenMountPath }}
+            - --vault-kubernetes-auth-token-file={{ $vault.projectedTokenMountPath }}/token
+            {{- end }}
             {{- if not .Values.metrics.enabled }}
             ## Real flag for disabling Prometheus metrics (default true). The chart
             ## previously (wrongly) pointed --metrics-bind-address at :9666 — which
@@ -88,6 +106,21 @@ spec:
             ## is this env var, not a flag).
             - name: WATCH_NAMESPACE
               value: {{ .Values.operator.watchNamespace | quote }}
+            ## KEDA 2.21 controller sharding (upstream #7816): optional label selectors that
+            ## narrow reconciliation further, alongside watchNamespace. Empty = no filter.
+            - name: WATCH_LABEL_SELECTOR
+              value: {{ .Values.operator.watchLabelSelector | quote }}
+            - name: WATCH_LABEL_SELECTOR_FOR_TRIGGERAUTH
+              value: {{ .Values.operator.watchLabelSelectorForTriggerAuth | quote }}
+            ## Minimum TLS version for KEDA's own TLS servers/clients (operator <->
+            ## metrics-apiserver gRPC); KEDA 2.20+ (upstream #7617). Falls back to
+            ## KEDA_HTTP_MIN_TLS_VERSION (TLS12) when unset, so pin it explicitly.
+            - name: KEDA_SERVICE_MIN_TLS_VERSION
+              value: {{ .Values.tls.serviceMinVersion | quote }}
+            {{- if $tokenAudiences }}
+            - name: KEDA_SERVICE_ACCOUNT_TOKEN_AUDIENCES
+              value: {{ mustToJson $tokenAudiences | quote }}
+            {{- end }}
             ## Pod name used for leader election
             - name: POD_NAME
               valueFrom:
@@ -150,6 +183,13 @@ spec:
             ## its generated cert files here, in addition to the Secret it manages.
             - name: certs
               mountPath: /certs
+            {{- if and $vault.audience $vault.projectedTokenMountPath }}
+            ## Dedicated, kubelet-rotated token for Vault Kubernetes auth, minted with a
+            ## non-API-server audience (KEDA 2.21 CVE-2026-77524 fix).
+            - name: keda-vault-token
+              mountPath: {{ $vault.projectedTokenMountPath | quote }}
+              readOnly: true
+            {{- end }}
             {{- include "arieotech.serviceAccountTokenVolumeMount" . | nindent 12 }}
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
@@ -162,6 +202,16 @@ spec:
           emptyDir: {}
         - name: certs
           emptyDir: {}
+        {{- if and $vault.audience $vault.projectedTokenMountPath }}
+        - name: keda-vault-token
+          projected:
+            defaultMode: 420
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ $vault.audience | quote }}
+                  expirationSeconds: 3600
+        {{- end }}
         {{- include "arieotech.serviceAccountTokenVolume" . | nindent 8 }}
         {{- with .Values.extraVolumes }}
         {{- toYaml . | nindent 8 }}

@@ -1,6 +1,6 @@
 # arieotech/keda
 
-Production-grade Helm chart for [KEDA](https://keda.sh) (Kubernetes Event-Driven Autoscaling) **2.16.0**.
+Production-grade Helm chart for [KEDA](https://keda.sh) (Kubernetes Event-Driven Autoscaling) **2.21.2**.
 
 Fixes two critical upstream gaps:
 
@@ -13,13 +13,15 @@ Fixes two critical upstream gaps:
 
 | Component | Image | Purpose |
 |---|---|---|
-| `keda-operator` | `ghcr.io/kedacore/keda:2.16.0` | Watches ScaledObjects, manages HPA |
-| `keda-metrics-apiserver` | `ghcr.io/kedacore/keda-metrics-apiserver:2.16.0` | Aggregated API for external metrics |
-| `keda-admission-webhooks` | `ghcr.io/kedacore/keda-admission-webhooks:2.16.0` | Validates KEDA custom resources |
+| `keda-operator` | `ghcr.io/kedacore/keda:2.21.2` | Watches ScaledObjects, manages HPA |
+| `keda-metrics-apiserver` | `ghcr.io/kedacore/keda-metrics-apiserver:2.21.2` | Aggregated API for external metrics |
+| `keda-admission-webhooks` | `ghcr.io/kedacore/keda-admission-webhooks:2.21.2` | Validates KEDA custom resources |
 
 ## Prerequisites
 
-- Kubernetes 1.27+
+- Kubernetes 1.34–1.36 (the window upstream tests KEDA 2.21 against — see the
+  [compatibility matrix](https://keda.sh/docs/2.21/operate/cluster/#kubernetes-compatibility);
+  older clusters are not blocked by the chart but are untested upstream)
 - Helm 3.12+
 - `keda-crds` chart installed first (see below)
 - **Only one release of this chart per cluster.** The Metrics API Server registers a
@@ -61,28 +63,46 @@ of this setting, since Kubernetes RBAC has no per-namespace restriction mechanis
 ClusterRoleBinding. Use it to avoid the operator acting on ScaledObjects outside its
 intended scope, not as a tenant-isolation security control.
 
+KEDA 2.21 adds label-based sharding on top of this. Each operator can be narrowed further
+with `operator.watchLabelSelector` (ScaledObjects/ScaledJobs) and
+`operator.watchLabelSelectorForTriggerAuth` (TriggerAuthentications), and
+`operator.leaderElectionID` gives each operator its own leader-election Lease. The same
+single-`APIService`-per-cluster limit from [Prerequisites](#prerequisites) still applies.
+
 ## Values Reference
 
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `global.imagePullSecrets` | list | `[]` | Image pull secrets applied to all components |
-| `operator.image.tag` | string | `"2.16.0"` | Operator image tag. `latest` is rejected. |
+| `operator.image.tag` | string | `"2.21.2"` | Operator image tag. `latest` is rejected. |
 | `operator.image.digest` | string | `""` | Pin operator image by digest instead of tag |
 | `operator.replicaCount` | int | `2` | Number of operator replicas |
 | `operator.resources` | object | `100m/128Mi` req, `256Mi` limit | Operator container resources |
 | `operator.watchNamespace` | string | `""` | Comma-separated namespaces to watch. Empty = cluster-wide |
 | `operator.logLevel` | string | `"info"` | Log level: `debug`, `info`, `error` |
 | `operator.logEncoder` | string | `"json"` | Log format: `json`, `console` |
-| `operator.logTimeFormat` | string | `"rfc3339"` | Log timestamp encoding |
+| `operator.logTimeFormat` | string | `"rfc3339"` | Log timestamp encoding: `epoch`, `millis`, `nanos`, `iso8601`, `rfc3339`, `rfc3339nano` (shared with the other components) |
+| `operator.watchLabelSelector` | string | `""` | Label selector for ScaledObjects/ScaledJobs to reconcile (KEDA 2.21). Empty = all |
+| `operator.watchLabelSelectorForTriggerAuth` | string | `""` | Label selector for (Cluster)TriggerAuthentications to reconcile (KEDA 2.21). Empty = all |
+| `operator.leaderElectionID` | string | `""` | Leader-election Lease name. Empty = binary default `operator.keda.sh` |
+| `operator.serviceAccountTokens.mode` | string | `"enforce-audience"` | Token audience policy for Vault Kubernetes auth and `boundServiceAccountToken` — see [Service account token audiences](#service-account-token-audiences-keda-221) |
+| `operator.serviceAccountTokens.additionalAllowedAudiences` | list | `[]` | Extra approved audiences for token files you mount yourself |
+| `operator.serviceAccountTokens.creationRoles` | list | `[]` | `{name, namespace, audience}` ServiceAccounts the operator may mint tokens for (namespaced Role/RoleBinding per entry) |
+| `operator.serviceAccountTokens.allowAllTokenCreation` | bool | `false` | Grant `serviceaccounts/token` create cluster-wide (not recommended) |
+| `operator.vault.kubernetesAuth.audience` | string | `"vault"` | Audience of the projected Vault login token. `""` disables the projection |
+| `operator.vault.kubernetesAuth.projectedTokenMountPath` | string | `"/var/run/secrets/keda-vault"` | Where that token is mounted (`<path>/token`) |
 | `operator.extraEnv` | list | `[]` | Extra env vars on the operator container |
 | `metricsApiServer.replicaCount` | int | `2` | Metrics API Server replicas |
 | `metricsApiServer.resources` | object | `100m/128Mi` req, `256Mi` limit | Metrics API Server container resources |
 | `metricsApiServer.port` | int | `6443` | HTTPS port for the aggregated API |
-| `metricsApiServer.logLevel` | string | `"0"` | glog verbosity level |
+| `metricsApiServer.logLevel` | string | `"info"` | zap log level: `debug`, `info`, `error` or an integer > 0 (was a klog integer before chart 0.2.0) |
 | `admissionWebhooks.enabled` | bool | `false` | Deploy admission webhooks — TLS is provisioned automatically by the operator's cert rotator, see [TLS Certificates](#tls-certificates); defaults to `false` pending live CI confirmation of that mechanism |
 | `admissionWebhooks.replicaCount` | int | `2` | Admission webhook replicas |
 | `admissionWebhooks.resources` | object | `50m/64Mi` req, `128Mi` limit | Admission webhook container resources |
 | `admissionWebhooks.port` | int | `9443` | Webhook HTTPS port |
+| `clusterDomain` | string | `"cluster.local"` | Cluster DNS domain, used for certificate SANs and the Metrics API Server → operator gRPC address |
+| `tls.serviceMinVersion` | string | `"TLS13"` | Minimum TLS version for KEDA's own TLS services (`KEDA_SERVICE_MIN_TLS_VERSION`) |
+| `rbac.aggregateToDefaultRoles` | bool | `false` | Aggregate KEDA CR permissions into the built-in `view`/`edit`/`admin` ClusterRoles |
 | `serviceAccount.create` | bool | `true` | Create a ServiceAccount |
 | `podSecurityContext` / `securityContext` | object | PSA restricted | Pod and container security contexts |
 | `terminationGracePeriodSeconds` | int | `30` | Grace period for in-flight ScaledObject reconciliations on shutdown |
@@ -150,6 +170,38 @@ If you run your own PKI and want to bypass this entirely, you'd need to remove
 `--enable-cert-rotation` from `templates/deployment-operator.yaml` and wire your own
 cert-manager `Certificate` + `caBundle` back in — there's currently no values-driven
 toggle for this, since the chart doesn't yet have a values profile that exercises it.
+
+### Service account token audiences (KEDA 2.21)
+
+KEDA 2.21 fixes [CVE-2026-77524 / GHSA-637c-6jxx-4rwm](https://github.com/kedacore/keda/security/advisories/GHSA-637c-6jxx-4rwm):
+the operator now refuses to use or mint ServiceAccount tokens whose audience you haven't
+approved. This affects **Vault Kubernetes auth** and **every `boundServiceAccountToken`
+trigger source** (Metrics API, Prometheus, Loki, Datadog Cluster Agent, ...). Nothing else
+changes. Read the [upstream migration guide](https://keda.sh/docs/2.21/migration/#service-account-token-audiences)
+before upgrading if you use either.
+
+- **Vault:** the chart projects a dedicated, kubelet-rotated token with audience `vault` at
+  `/var/run/secrets/keda-vault/token` and points the operator at it. Configure your Vault
+  role to accept that audience (or change `operator.vault.kubernetesAuth.audience`).
+- **`boundServiceAccountToken`:** list each ServiceAccount with an audience the receiver
+  accepts (and the Kubernetes API server does **not**):
+
+  ```yaml
+  operator:
+    serviceAccountTokens:
+      creationRoles:
+        - name: metrics-reader
+          namespace: apps
+          audience: metrics-api
+  ```
+
+  Each entry creates a `Role`/`RoleBinding` in that namespace letting the operator create
+  tokens for that one ServiceAccount, and adds the audience mapping to the operator's
+  `KEDA_SERVICE_ACCOUNT_TOKEN_AUDIENCES`. The namespace and ServiceAccount must exist.
+- **Temporary escape hatch:** `operator.serviceAccountTokens.mode: legacy` restores the old
+  behaviour operator-wide and is insecure. It can't be combined with any audience, so also
+  set `operator.vault.kubernetesAuth.audience: ""` and drop every `creationRoles[].audience`.
+  The chart fails rendering if you mix them.
 
 ## NetworkPolicy
 
@@ -252,11 +304,10 @@ via `networkPolicy.extraEgress`.
 ## SOC2 Compliance
 
 Structured JSON audit logging is enabled by default (`soc2.auditLogging.enabled=true`).
-The operator and admission webhooks write JSON logs to stdout (`operator.logEncoder`,
-default `json`). The Metrics API Server uses klog's plain-text format (`--logtostderr`) —
-it doesn't have a JSON logging flag wired up in this chart. Route what's JSON-structured
-to your SIEM with a log aggregation agent (Fluent Bit, Vector, etc.); the Metrics API
-Server's plain-text lines will need a text/regex parser instead of a JSON one.
+All three components write JSON logs to stdout (`operator.logEncoder`, default `json`).
+Since chart 0.2.0 (KEDA 2.21.2) the Metrics API Server logs through zap with the same
+encoder instead of klog plain text. Route the logs to your SIEM with a log aggregation
+agent (Fluent Bit, Vector, etc.) using a JSON parser.
 
 ## DPDP Compliance
 
@@ -279,6 +330,32 @@ istio:
 To upgrade KEDA, upgrade the `keda-crds` chart first, then this chart. The CRD chart is
 designed to be safely re-applied — it uses `helm.sh/resource-policy: keep` annotations to
 prevent CRD deletion on `helm uninstall`.
+
+### 0.1.x (KEDA 2.16.0) → 0.2.0 (KEDA 2.21.2)
+
+This crosses five KEDA minor releases. Before upgrading, read the upstream notes for
+[2.17](https://github.com/kedacore/keda/releases/tag/v2.17.0) through
+[2.21.2](https://github.com/kedacore/keda/releases/tag/v2.21.2) and the
+[2.21 migration guide](https://keda.sh/docs/2.21/migration/). Chart-level changes:
+
+1. Upgrade `keda-crds` to 0.2.0 first. It now carries the full upstream CRD schemas, so the
+   API server validates ScaledObject/ScaledJob specs that were previously accepted loosely.
+2. `metricsApiServer.logLevel` is now a zap level (`info`, `debug`, `error`). A klog integer
+   such as `"0"` is rejected by the schema.
+3. `operator.logTimeFormat: nano` was never valid for the binary; use `nanos`.
+4. If you use Vault Kubernetes auth or `boundServiceAccountToken`, configure token audiences
+   first — see [Service account token audiences](#service-account-token-audiences-keda-221).
+5. Removed scaler settings that now fail: External scaler `tlsCertFile` (2.17); CPU/Memory
+   trigger `type` (use `metricType`) and IBM MQ `tls` (2.18); the NATS Streaming (Stan)
+   scaler (2.19); GCP Pub/Sub `subscriptionSize`, Huawei Cloudeye `minMetricValue`, InfluxDB
+   `authToken` in trigger metadata and Azure Data Explorer `clientSecretFromEnv` (2.20);
+   Temporal `buildId`/`selectAllActive`/`selectUnversioned` (2.21); a MySQL
+   `connectionString` containing `allowAllFiles=true` (2.21.2). Deprecated Prometheus
+   metric names were removed in 2.17/2.18 — update dashboards that still use them.
+6. With `KEDA_RESTRICT_SECRET_ACCESS=true`, a `TriggerAuthentication` outside the KEDA
+   namespace can no longer read Secrets (2.21.2) — use a `ClusterTriggerAuthentication`.
+7. The `KedaTriggerAuthenticationError` alert is replaced by `KedaScalerErrors`
+   (`keda_scaler_detail_errors_total`); update any Alertmanager routes keyed on the old name.
 
 ## Uninstalling
 

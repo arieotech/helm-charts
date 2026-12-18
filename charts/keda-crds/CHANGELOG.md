@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.2.0] - 2026-12-18
+
+### Changed
+- KEDA **2.16.0 → 2.21.2**. All six CRDs are now vendored verbatim from the
+  [v2.21.2 release](https://github.com/kedacore/keda/releases/tag/v2.21.2)
+  (`keda-2.21.2-crds.yaml`, `controller-gen` v0.21.0). The 0.1.0 CRDs were abbreviated,
+  with `x-kubernetes-preserve-unknown-fields` standing in for large parts of the schema;
+  the API server now validates ScaledObject/ScaledJob/TriggerAuthentication specs fully.
+  Unknown fields are pruned and values that break the schema (for example
+  `minReplicaCount > maxReplicaCount`) are rejected on the object's next create/update.
+- Only `metadata.labels` and `metadata.annotations` (`helm.sh/resource-policy: keep`,
+  `commonLabels`, `commonAnnotations`) are added on top of the upstream manifests.
+- `kubeVersion: >=1.23.0-0` added, matching the official chart.
+
+### Added
+- Upstream fields new since 2.16, including `status.triggersActivity` (ScaledObject and
+  ScaledJob), ScaledObject `spec.fallback.behavior` and HPA behavior `tolerance`,
+  `boundServiceAccountToken`, `azureServicePrincipal` and AWS pod identity `externalID` on
+  (Cluster)TriggerAuthentication, and `filePath` on ClusterTriggerAuthentication.
+- CRD-level validation from upstream (#7533): `minimum`, `enum`, `minLength`, `minItems`,
+  and a CEL rule requiring `minReplicaCount <= maxReplicaCount` on ScaledObject.
+- README note: the `ScaledJob` CRD is ~650 KiB, so ArgoCD needs `ServerSideApply=true` on
+  the `keda-crds` Application.
+
+No CRDs were added or removed; the set is still ScaledObject, ScaledJob,
+TriggerAuthentication, ClusterTriggerAuthentication, CloudEventSource and
+ClusterCloudEventSource.
+
 ## [0.1.0] - 2026-05-21
 
 ### Added

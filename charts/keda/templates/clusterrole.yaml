@@ -12,8 +12,8 @@ metadata:
   labels:
     {{- include "keda.labels" . | nindent 4 }}
     app.kubernetes.io/component: operator
-## Matches the upstream KEDA 2.16.0 operator ClusterRole verb-for-verb
-## (github.com/kedacore/keda config/rbac/role.yaml @ v2.16.0) — the operator does not
+## Matches the upstream KEDA 2.21.2 operator ClusterRole verb-for-verb
+## (github.com/kedacore/keda config/rbac/role.yaml @ v2.21.2) — the operator does not
 ## create/delete most of these resources itself, only reconciles/patches status and
 ## finalizers on what it owns. Write access to Secrets and Leases is granted only
 ## within this chart's own release namespace via the Role below, matching upstream's
@@ -23,18 +23,32 @@ rules:
     resources:
       - configmaps
       - configmaps/status
+      - external
       - pods
       - secrets
       - services
     verbs: ["get", "list", "watch"]
   - apiGroups: [""]
     resources:
-      - events
-    verbs: ["create", "patch"]
-  - apiGroups: [""]
-    resources:
+      - limitranges
       - serviceaccounts
     verbs: ["list", "watch"]
+  ## KEDA 2.20+ records events through the events.k8s.io API (upstream #7781); the
+  ## core "" group is kept because client-go's legacy event broadcaster still writes
+  ## there (restored upstream in 2.20.2, #7922).
+  - apiGroups: ["", "events.k8s.io"]
+    resources:
+      - events
+    verbs: ["create", "patch"]
+  {{- if .Values.operator.serviceAccountTokens.allowAllTokenCreation }}
+  ## Opt-in only: lets the operator mint a token for ANY ServiceAccount in the cluster
+  ## (boundServiceAccountToken). Prefer operator.serviceAccountTokens.creationRoles,
+  ## which grants this per named ServiceAccount via namespaced Roles below.
+  - apiGroups: [""]
+    resources:
+      - serviceaccounts/token
+    verbs: ["create"]
+  {{- end }}
 
   ## Generic read on any resource, plus generic scale-subresource access, covers
   ## arbitrary ScaleTarget kinds KEDA doesn't know about ahead of time.
@@ -58,6 +72,7 @@ rules:
   - apiGroups: ["apps"]
     resources:
       - deployments
+      - replicasets
       - statefulsets
     verbs: ["list", "watch"]
 
@@ -72,6 +87,12 @@ rules:
     resources:
       - jobs
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  ## Metrics API scaler aggregates from Service endpoints (KEDA 2.20+)
+  - apiGroups: ["discovery.k8s.io"]
+    resources:
+      - endpointslices
+    verbs: ["get", "list", "watch"]
 
   ## CloudEventSource custom resources
   - apiGroups: ["eventing.keda.sh"]
@@ -190,4 +211,97 @@ rules:
       - validatingwebhookconfigurations
       - mutatingwebhookconfigurations
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  ## Read access the ScaledObject validator needs (HPA conflicts, scale-target
+  ## resource requests, LimitRange defaults) — matches the official chart's
+  ## webhook ClusterRole at KEDA 2.21.2.
+  - apiGroups: ["autoscaling"]
+    resources:
+      - horizontalpodautoscalers
+    verbs: ["list", "watch"]
+  - apiGroups: ["apps"]
+    resources:
+      - deployments
+      - statefulsets
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources:
+      - limitranges
+    verbs: ["list"]
+  ## KEDA 2.20+ records events through events.k8s.io (upstream #7781)
+  - apiGroups: ["events.k8s.io"]
+    resources:
+      - events
+    verbs: ["create", "patch"]
+{{- end }}
+{{- range $r := .Values.operator.serviceAccountTokens.creationRoles }}
+---
+## Lets the operator mint tokens (TokenRequest) for exactly one named ServiceAccount,
+## for boundServiceAccountToken / Vault credential.serviceAccountName. With KEDA 2.21's
+## default enforce-audience mode each entry also needs an `audience`, which is passed
+## to the operator via KEDA_SERVICE_ACCOUNT_TOKEN_AUDIENCES (see deployment-operator.yaml).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "keda.fullname" $ }}-token-creator-{{ $r.name }}
+  namespace: {{ $r.namespace }}
+  labels:
+    {{- include "keda.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: operator
+rules:
+  - apiGroups: [""]
+    resources:
+      - serviceaccounts/token
+    resourceNames:
+      - {{ $r.name | quote }}
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "keda.fullname" $ }}-token-creator-{{ $r.name }}
+  namespace: {{ $r.namespace }}
+  labels:
+    {{- include "keda.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "keda.fullname" $ }}-token-creator-{{ $r.name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "keda.operatorServiceAccountName" $ }}
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- if .Values.rbac.aggregateToDefaultRoles }}
+---
+## Aggregates write access on KEDA custom resources into the built-in admin/edit
+## ClusterRoles (KEDA 2.21, upstream #7872). Opt-in, as in the official chart.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "keda.fullname" . }}-edit
+  labels:
+    {{- include "keda.labels" . | nindent 4 }}
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+rules:
+  - apiGroups: ["keda.sh", "eventing.keda.sh"]
+    resources: ["*"]
+    verbs: ["create", "delete", "deletecollection", "patch", "update"]
+---
+## Aggregates read access on KEDA custom resources into admin/edit/view.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "keda.fullname" . }}-view
+  labels:
+    {{- include "keda.labels" . | nindent 4 }}
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+    rbac.authorization.k8s.io/aggregate-to-edit: "true"
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+rules:
+  - apiGroups: ["keda.sh", "eventing.keda.sh"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
 {{- end }}

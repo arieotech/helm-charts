@@ -163,3 +163,62 @@ otherwise port-only. Accepts a dict: {root: $, port: <port number>}.
       protocol: TCP
 {{- end }}
 {{- end }}
+
+{{/*
+KEDA 2.21 service account token audiences (CVE-2026-77524 / GHSA-637c-6jxx-4rwm).
+Builds the KEDA_SERVICE_ACCOUNT_TOKEN_AUDIENCES list the operator reads:
+  - {audience} entries approve audiences for token files (the Vault projected token
+    audience is approved automatically, plus operator.serviceAccountTokens.additionalAllowedAudiences);
+  - {serviceAccountName, namespace, audience} entries map a ServiceAccount the operator
+    may mint tokens for (operator.serviceAccountTokens.creationRoles with an audience).
+Returns a JSON array; empty when nothing is configured.
+*/}}
+{{- define "keda.serviceAccountTokenAudiences" -}}
+{{- $tokens := .Values.operator.serviceAccountTokens -}}
+{{- $allowed := $tokens.additionalAllowedAudiences | default list -}}
+{{- $vault := .Values.operator.vault.kubernetesAuth -}}
+{{- if and $vault.audience $vault.projectedTokenMountPath -}}
+{{- $allowed = prepend $allowed $vault.audience -}}
+{{- end -}}
+{{- $entries := list -}}
+{{- range (uniq $allowed) -}}
+{{- $entries = append $entries (dict "audience" .) -}}
+{{- end -}}
+{{- range ($tokens.creationRoles | default list) -}}
+{{- if .audience -}}
+{{- $entries = append $entries (dict "serviceAccountName" .name "namespace" .namespace "audience" .audience) -}}
+{{- end -}}
+{{- end -}}
+{{- mustToJson $entries -}}
+{{- end -}}
+
+{{/*
+Fails rendering on service account token configurations the KEDA 2.21 operator rejects
+at startup, so they surface at `helm template`/`helm install` time instead of as a
+crash-looping operator.
+*/}}
+{{- define "keda.validateServiceAccountTokens" -}}
+{{- $tokens := .Values.operator.serviceAccountTokens -}}
+{{- $entries := include "keda.serviceAccountTokenAudiences" . | fromJsonArray -}}
+{{- if and (eq $tokens.mode "legacy") $entries -}}
+{{- fail "operator.serviceAccountTokens.mode=legacy cannot be combined with token audiences: clear operator.vault.kubernetesAuth.audience, operator.serviceAccountTokens.additionalAllowedAudiences and every creationRoles[].audience" -}}
+{{- end -}}
+{{- $seen := dict -}}
+{{- range $entries -}}
+{{- if ne .audience (trim .audience) -}}
+{{- fail "service account token audiences must not contain surrounding whitespace" -}}
+{{- end -}}
+{{- if hasKey . "serviceAccountName" -}}
+{{- $key := printf "%s/%s" .namespace .serviceAccountName -}}
+{{- if hasKey $seen $key -}}
+{{- fail (printf "duplicate operator.serviceAccountTokens.creationRoles entry for %s" $key) -}}
+{{- end -}}
+{{- $_ := set $seen $key true -}}
+{{- end -}}
+{{- end -}}
+{{- range (.Values.operator.extraEnv | default list) -}}
+{{- if and (eq .name "KEDA_SERVICE_ACCOUNT_TOKEN_AUDIENCES") $entries -}}
+{{- fail "set KEDA_SERVICE_ACCOUNT_TOKEN_AUDIENCES through operator.serviceAccountTokens values or operator.extraEnv, not both" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

@@ -1,6 +1,6 @@
 # Arieotech KEDA CRDs Chart
 
-CRD-only companion chart for [KEDA](https://keda.sh) 2.16.0. Installs all KEDA Custom Resource Definitions as Helm-managed resources so they can be versioned, upgraded, and rolled back independently of the KEDA operator.
+CRD-only companion chart for [KEDA](https://keda.sh) 2.21.2. Installs all KEDA Custom Resource Definitions as Helm-managed resources so they can be versioned, upgraded, and rolled back independently of the KEDA operator.
 
 ## Why a separate CRD chart?
 
@@ -55,6 +55,12 @@ spec:
 ```
 
 And deploy `keda-crds` as a separate Application with `sync-wave: "-1"` to ensure CRDs are applied before the operator.
+
+Since chart 0.2.0 the CRDs are vendored verbatim from upstream with their full OpenAPI
+schemas. The `ScaledJob` CRD alone is about 650 KiB, more than the 256 KiB limit on the
+`kubectl.kubernetes.io/last-applied-configuration` annotation that client-side apply
+writes. Give the `keda-crds` Application `ServerSideApply=true` as well, or ArgoCD fails
+with `metadata.annotations: Too long`. Plain `helm install`/`helm upgrade` is not affected.
 
 ## CRDs included
 

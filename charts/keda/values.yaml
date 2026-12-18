@@ -10,7 +10,7 @@ operator:
   image:
     registry: ghcr.io
     repository: kedacore/keda
-    tag: "2.16.0"
+    tag: "2.21.2"
     digest: ""
     pullPolicy: IfNotPresent
   replicaCount: 2
@@ -31,15 +31,57 @@ operator:
   logLevel: "info"
   ## Log encoder: console, json
   logEncoder: "json"
-  ## Log time encoding: epoch, millis, nano, iso8601, rfc3339, rfc3339nano
+  ## Log time encoding: epoch, millis, nanos, iso8601, rfc3339, rfc3339nano
+  ## (also used by the Metrics API Server and Admission Webhooks)
   logTimeFormat: "rfc3339"
+  ## Optional label selectors that narrow reconciliation in addition to watchNamespace
+  ## (KEDA 2.21 controller sharding, upstream #7816). Empty = no label filtering.
+  ## watchLabelSelector applies to ScaledObjects/ScaledJobs (and their HPAs);
+  ## watchLabelSelectorForTriggerAuth to (Cluster)TriggerAuthentications.
+  ## Examples: "environment=production", "tier in (gold,silver)", "!canary"
+  watchLabelSelector: ""
+  watchLabelSelectorForTriggerAuth: ""
+  ## Leader-election Lease name (--leader-election-id, KEDA 2.20+). Empty keeps the
+  ## binary default (operator.keda.sh). Set a unique value per release when running
+  ## several sharded operators in the same namespace.
+  leaderElectionID: ""
+  ## Service account token audience policy — KEDA 2.21 fix for CVE-2026-77524
+  ## (GHSA-637c-6jxx-4rwm). Affects Vault Kubernetes auth and every
+  ## boundServiceAccountToken trigger source. Read the upstream migration guide
+  ## before upgrading: https://keda.sh/docs/2.21/migration/#service-account-token-audiences
+  serviceAccountTokens:
+    ## enforce-audience (default, secure) or legacy (insecure, operator-wide escape
+    ## hatch; cannot be combined with any configured audience).
+    mode: enforce-audience
+    ## Extra token-file audiences to approve (for tokens you mount yourself through
+    ## extraVolumes). Use audiences the Kubernetes API server does NOT accept.
+    additionalAllowedAudiences: []
+    ## Named ServiceAccounts the operator may mint tokens for. Each entry creates a
+    ## Role/RoleBinding (serviceaccounts/token create, resourceNames-scoped) in that
+    ## namespace; `audience` is required in enforce-audience mode and must be omitted
+    ## in legacy mode. The namespace and ServiceAccount must already exist.
+    creationRoles: []
+    # - name: metrics-reader
+    #   namespace: apps
+    #   audience: metrics-api
+    ## Grant serviceaccounts/token create on EVERY ServiceAccount cluster-wide.
+    ## Not recommended — prefer creationRoles. Still needs audience mappings in
+    ## enforce-audience mode.
+    allowAllTokenCreation: false
+  ## HashiCorp Vault Kubernetes auth: dedicated projected operator token (KEDA 2.21).
+  ## The kubelet mints and rotates it with `audience`; configure your Vault role to
+  ## accept that audience. Set audience: "" to skip the projection entirely.
+  vault:
+    kubernetesAuth:
+      audience: vault
+      projectedTokenMountPath: /var/run/secrets/keda-vault
 
 ## -- KEDA Metrics API Server component
 metricsApiServer:
   image:
     registry: ghcr.io
     repository: kedacore/keda-metrics-apiserver
-    tag: "2.16.0"
+    tag: "2.21.2"
     digest: ""
     pullPolicy: IfNotPresent
   replicaCount: 2
@@ -53,8 +95,10 @@ metricsApiServer:
   port: 6443
   ## Extra environment variables
   extraEnv: []
-  ## Log level
-  logLevel: "0"
+  ## Log level (zap, KEDA 2.20+): debug, info, error, or an integer > 0 as a string.
+  ## Encoder/time format follow operator.logEncoder / operator.logTimeFormat.
+  ## Chart 0.1.x used a klog verbosity integer here ("0") — no longer valid.
+  logLevel: "info"
 
 ## -- KEDA Admission Webhooks component
 admissionWebhooks:
@@ -66,7 +110,7 @@ admissionWebhooks:
   image:
     registry: ghcr.io
     repository: kedacore/keda-admission-webhooks
-    tag: "2.16.0"
+    tag: "2.21.2"
     digest: ""
     pullPolicy: IfNotPresent
   replicaCount: 2
@@ -84,6 +128,21 @@ admissionWebhooks:
 ## -- Shared values (apply globally when component-level override is absent)
 nameOverride: ""
 fullnameOverride: ""
+
+## Kubernetes cluster DNS domain. Used for the operator's generated certificate SANs
+## (--k8s-cluster-domain) and the Metrics API Server's gRPC address of the operator.
+clusterDomain: cluster.local
+
+## Minimum TLS version for KEDA's own TLS services (operator <-> Metrics API Server
+## gRPC, admission webhook server) — KEDA_SERVICE_MIN_TLS_VERSION, KEDA 2.20+.
+## TLS13 or TLS12. Outbound scaler connections keep KEDA_HTTP_MIN_TLS_VERSION=TLS12.
+tls:
+  serviceMinVersion: TLS13
+
+rbac:
+  ## Aggregate read/write on keda.sh and eventing.keda.sh resources into the
+  ## built-in view/edit/admin ClusterRoles (KEDA 2.21, upstream #7872).
+  aggregateToDefaultRoles: false
 
 serviceAccount:
   create: true
