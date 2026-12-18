@@ -79,12 +79,23 @@ echo "==> Pre-applying KEDA CRDs (required by keda chart CI — operator crashes
 # conflict with these already-applied, Helm-unowned CRDs.
 helm template keda-crds-preapply charts/keda-crds | kubectl apply --server-side -f -
 echo "==> Waiting for KEDA CRDs to reach Established..."
-kubectl wait --for=condition=Established --timeout=60s \
-  crd/scaledobjects.keda.sh \
-  crd/scaledjobs.keda.sh \
-  crd/triggerauthentications.keda.sh \
-  crd/clustertriggerauthentications.keda.sh \
-  crd/cloudeventsources.eventing.keda.sh \
-  crd/clustercloudeventsources.eventing.keda.sh
+# The full upstream CRD schemas (KEDA 2.21+) are large; the API server may not
+# have populated .status.conditions yet when `kubectl wait` first reads a CRD,
+# which makes it exit with "accessor error: <nil>". Retry until all are
+# Established or 120s pass.
+keda_crds="crd/scaledobjects.keda.sh crd/scaledjobs.keda.sh \
+  crd/triggerauthentications.keda.sh crd/clustertriggerauthentications.keda.sh \
+  crd/cloudeventsources.eventing.keda.sh crd/clustercloudeventsources.eventing.keda.sh"
+for attempt in $(seq 1 12); do
+  # shellcheck disable=SC2086
+  if kubectl wait --for=condition=Established --timeout=10s $keda_crds; then
+    break
+  fi
+  if [ "$attempt" -eq 12 ]; then
+    echo "KEDA CRDs did not reach Established within 120s" >&2
+    exit 1
+  fi
+  sleep 5
+done
 
 echo "==> Bootstrap complete"
