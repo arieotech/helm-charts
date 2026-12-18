@@ -3,6 +3,16 @@
 All notable changes to this chart are documented here. This chart follows semantic
 versioning independently of the `appVersion` (the Karpenter release the CRDs track).
 
+## [0.1.1] — 2026-12-18
+
+### Changed
+- Track Karpenter **1.14.5** (`appVersion`). Pair with `karpenter` chart 0.1.1.
+- CRD schemas are **unchanged** between upstream `v1.14.0` and `v1.14.5`: every CRD
+  `spec` was compared against the upstream `karpenter-crd` 1.14.5 chart and is
+  identical, and `pkg/apis/crds/` has no diff between the two tags. Only the
+  source-tag comments at the top of each CRD template now point at `v1.14.5`.
+  Upgrading from 0.1.0 does not change any CRD schema.
+
 ## 0.1.0
 
 - Initial release.

@@ -1,7 +1,7 @@
 apiVersion: v2
 name: karpenter-crds
 description: >
-  CRD-only companion chart for Karpenter 1.14.0. Installs NodePool, NodeClaim,
+  CRD-only companion chart for Karpenter 1.14.5. Installs NodePool, NodeClaim,
   NodeOverlay (karpenter.sh/v1alpha1), EC2NodeClass (karpenter.k8s.aws/v1), and
   CapacityBuffer (autoscaling.x-k8s.io/v1beta1) as Helm-managed resources so they can be
   versioned, upgraded, and rolled back independently of the Karpenter controller.
@@ -10,8 +10,8 @@ description: >
   this chart first, and use the Arieotech karpenter chart, which ships no CRDs of its own.
   Safe for GitOps/ArgoCD.
 type: application
-version: 0.1.0
-appVersion: "1.14.0"
+version: 0.1.1
+appVersion: "1.14.5"
 keywords:
   - karpenter
   - crds
@@ -34,12 +34,11 @@ annotations:
   artifacthub.io/prerelease: "false"
   artifacthub.io/operator: "true"
   artifacthub.io/changes: |
-    - kind: added
+    - kind: changed
       description: >
-        Initial release — Karpenter 1.14.0 CRDs (NodePool, NodeClaim, NodeOverlay,
-        EC2NodeClass, CapacityBuffer) as Helm-managed resources with resource-policy: keep.
-        Arieotech fix for ArgoCD CRD drift (upstream #6847). Enables independent CRD
-        lifecycle management for GitOps/ArgoCD workflows.
+        Track Karpenter 1.14.5 (appVersion). CRD schemas are unchanged between upstream
+        v1.14.0 and v1.14.5 (verified against the upstream karpenter-crd 1.14.5 chart);
+        only the source-tag comments in the CRD templates were updated.
   artifacthub.io/recommendations: |
     - url: https://artifacthub.io/packages/helm/arieotech/karpenter
   artifacthub.io/links: |
