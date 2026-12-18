@@ -3,6 +3,76 @@ entries:
   karpenter:
   - annotations:
       artifacthub.io/changes: |
+        - kind: changed
+          description: >
+            Bump Karpenter controller image to 1.14.5 (latest 1.14 LTS patch). No template,
+            values, RBAC or CRD changes required — the upstream chart only changed the image tag.
+        - kind: fixed
+          description: >
+            Picks up upstream 1.14.1-1.14.5 fixes, including launching only from launch
+            templates the controller created and SpotMaxPriceTooLow classified as an ICE error.
+        - kind: security
+          description: >
+            Upstream 1.14.2-1.14.4 rebuilt on newer Go and golang.org/x dependencies to address
+            reported vulnerabilities.
+        - kind: changed
+          description: >
+            Upstream 1.14.4 behaviour change — EC2NodeClass selector terms with an empty tags map,
+            name or ssmParameter are now ignored. Remove empty selector values before upgrading.
+      artifacthub.io/images: |
+        - name: karpenter-controller
+          image: public.ecr.aws/karpenter/controller:1.14.5
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Karpenter documentation
+          url: https://karpenter.sh/docs/
+        - name: ArgoCD CRD drift rationale (upstream #6847)
+          url: https://github.com/aws/karpenter-provider-aws/issues/6847
+        - name: CRD companion chart
+          url: https://github.com/arieotech/helm-charts/tree/main/charts/karpenter-crds
+      artifacthub.io/operator: "true"
+      artifacthub.io/prerelease: "false"
+      artifacthub.io/recommendations: |
+        - url: https://artifacthub.io/packages/helm/arieotech/karpenter-crds
+    apiVersion: v2
+    appVersion: 1.14.5
+    created: "2026-12-18T12:41:31.959150459Z"
+    dependencies:
+    - name: arieotech-lib
+      repository: file://../arieotech-lib
+      version: 0.2.0
+    description: 'Production-grade Karpenter chart for AWS/EKS node autoscaling. GitOps/ArgoCD-safe:
+      CRDs are shipped in the separate karpenter-crds chart so the controller never
+      embeds static CRDs that confuse ArgoCD diffing (upstream #6847). PSA restricted-mode,
+      NetworkPolicy enabled by default, full JSON Schema validation, least-privilege
+      RBAC, PodDisruptionBudget, ServiceMonitor/PrometheusRule, SOC2/DPDP defaults,
+      and Istio Ambient Mesh support. Targets Karpenter 1.14.5 (LTS). '
+    digest: eb87c59b3296772020382af15bfa05e9ecd15543456afa67dbde0d418fb5b5d6
+    home: https://karpenter.sh
+    icon: https://raw.githubusercontent.com/aws/karpenter-provider-aws/main/website/static/banner.png
+    keywords:
+    - karpenter
+    - autoscaling
+    - node-provisioning
+    - eks
+    - aws
+    - spot
+    - cost-optimization
+    - kubernetes
+    maintainers:
+    - email: helm@arieotech.com
+      name: Arieotech
+      url: https://arieotech.com
+    name: karpenter
+    sources:
+    - https://github.com/arieotech/helm-charts/tree/main/charts/karpenter
+    - https://github.com/aws/karpenter-provider-aws
+    type: application
+    urls:
+    - https://github.com/arieotech/helm-charts/releases/download/karpenter-0.1.1/karpenter-0.1.1.tgz
+    version: 0.1.1
+  - annotations:
+      artifacthub.io/changes: |
         - kind: added
           description: >
             Initial release — production-grade Karpenter 1.14.0 controller. GitOps-safe CRD
@@ -63,6 +133,59 @@ entries:
     - https://github.com/arieotech/helm-charts/releases/download/karpenter-0.1.0/karpenter-0.1.0.tgz
     version: 0.1.0
   karpenter-crds:
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: changed
+          description: >
+            Track Karpenter 1.14.5 (appVersion). CRD schemas are unchanged between upstream
+            v1.14.0 and v1.14.5 (verified against the upstream karpenter-crd 1.14.5 chart);
+            only the source-tag comments in the CRD templates were updated.
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Karpenter controller chart
+          url: https://github.com/arieotech/helm-charts/tree/main/charts/karpenter
+        - name: ArgoCD CRD drift rationale (upstream #6847)
+          url: https://github.com/aws/karpenter-provider-aws/issues/6847
+        - name: Karpenter documentation
+          url: https://karpenter.sh/docs/
+      artifacthub.io/operator: "true"
+      artifacthub.io/prerelease: "false"
+      artifacthub.io/recommendations: |
+        - url: https://artifacthub.io/packages/helm/arieotech/karpenter
+    apiVersion: v2
+    appVersion: 1.14.5
+    created: "2026-12-18T12:41:32.196263805Z"
+    description: 'CRD-only companion chart for Karpenter 1.14.5. Installs NodePool,
+      NodeClaim, NodeOverlay (karpenter.sh/v1alpha1), EC2NodeClass (karpenter.k8s.aws/v1),
+      and CapacityBuffer (autoscaling.x-k8s.io/v1beta1) as Helm-managed resources
+      so they can be versioned, upgraded, and rolled back independently of the Karpenter
+      controller. The Arieotech fix for ArgoCD CRD drift (upstream #6847): Karpenter''s
+      own controller chart embeds static CRDs that ignore Helm values and confuse
+      GitOps diffing — install this chart first, and use the Arieotech karpenter chart,
+      which ships no CRDs of its own. Safe for GitOps/ArgoCD. '
+    digest: ce81b6a085b84a7f892541e2ddf7955f0e061527ec783072a32cfb9c5327491c
+    home: https://karpenter.sh
+    icon: https://raw.githubusercontent.com/aws/karpenter-provider-aws/main/website/static/banner.png
+    keywords:
+    - karpenter
+    - crds
+    - autoscaling
+    - nodepool
+    - ec2nodeclass
+    - gitops
+    - argocd
+    maintainers:
+    - email: helm@arieotech.com
+      name: Arieotech
+      url: https://arieotech.com
+    name: karpenter-crds
+    sources:
+    - https://github.com/arieotech/helm-charts/tree/main/charts/karpenter-crds
+    - https://github.com/aws/karpenter-provider-aws
+    type: application
+    urls:
+    - https://github.com/arieotech/helm-charts/releases/download/karpenter-crds-0.1.1/karpenter-crds-0.1.1.tgz
+    version: 0.1.1
   - annotations:
       artifacthub.io/changes: |
         - kind: added
@@ -836,4 +959,4 @@ entries:
     urls:
     - https://github.com/arieotech/helm-charts/releases/download/otel-collector-0.1.0/otel-collector-0.1.0.tgz
     version: 0.1.0
-generated: "2026-08-13T06:54:35.021074158Z"
+generated: "2026-12-18T12:41:33.310642117Z"
