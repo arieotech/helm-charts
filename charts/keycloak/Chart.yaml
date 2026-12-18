@@ -5,8 +5,8 @@ description: >
   JSON Schema validation, SOC2 and DPDP compliance defaults.
   Uses the official quay.io/keycloak/keycloak image.
 type: application
-version: 0.3.5
-appVersion: "26.6.2"
+version: 0.4.0
+appVersion: "26.8.3"
 keywords:
   - keycloak
   - iam
@@ -31,13 +31,19 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/prerelease: "false"
   artifacthub.io/category: security
-  artifacthub.io/containsSecurityUpdates: "false"
+  artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/changes: |
     - kind: changed
-      description: "Bump arieotech-lib dependency to 0.2.0 (adds Istio Ambient helpers used by the new keda chart; no functional change for keycloak)"
+      description: "Bump Keycloak from 26.6.2 to 26.8.3. Minor-version upgrade: scale to 0 before helm upgrade (mixed-version clusters are not supported). See the README Upgrading section"
+    - kind: added
+      description: "Set KC_CACHE_EMBEDDED_NODE_NAME to the pod name (new in Keycloak 26.8) so Infinispan/JGroups logs and metrics have stable node names across restarts"
+    - kind: security
+      description: "Picks up upstream security fixes from 26.6.3 through 26.8.3, including CVE-2026-114461, CVE-2026-112206, CVE-2026-117691 and CVE-2026-107889"
+    - kind: changed
+      description: "Upstream 26.8.2 requires the kc-admin-api client scope on custom clients that call the Admin REST API. admin-cli and security-admin-console get it automatically"
   artifacthub.io/images: |
     - name: keycloak
-      image: quay.io/keycloak/keycloak:26.6.2
+      image: quay.io/keycloak/keycloak:26.8.3
   artifacthub.io/links: |
     - name: Chart source
       url: https://github.com/arieotech/helm-charts/tree/main/charts/keycloak

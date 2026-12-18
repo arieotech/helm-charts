@@ -150,6 +150,19 @@ spec:
               value: {{ .Values.cache.owners | quote }}
             - name: jgroups.dns.query
               value: {{ printf "%s-headless.%s.svc.cluster.local" (include "keycloak.fullname" .) .Release.Namespace | quote }}
+            {{- /* Collect names already declared in extraEnv so managed variables are never emitted twice. */ -}}
+            {{- $extraEnvNames := list -}}
+            {{- range .Values.keycloak.extraEnv -}}
+              {{- $extraEnvNames = append $extraEnvNames .name -}}
+            {{- end }}
+            ## Stable Infinispan/JGroups node name (Keycloak 26.8+). Without it a random
+            ## name is generated on every start, breaking log and metric correlation.
+            {{- if not (has "KC_CACHE_EMBEDDED_NODE_NAME" $extraEnvNames) }}
+            - name: KC_CACHE_EMBEDDED_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- end }}
             ## Features (token-exchange, admin-fine-grained-authz, etc.)
             {{- $features := list }}
             {{- if .Values.keycloak.features.tokenExchange }}
@@ -165,11 +178,6 @@ spec:
             ## JVM tuning
             - name: JAVA_OPTS_APPEND
               value: {{ .Values.keycloak.javaOpts | quote }}
-            {{- /* Build a set of names already declared in extraEnv so we never emit duplicates. */ -}}
-            {{- $extraEnvNames := list -}}
-            {{- range .Values.keycloak.extraEnv -}}
-              {{- $extraEnvNames = append $extraEnvNames .name -}}
-            {{- end }}
             ## Health and metrics — required for probes on management port 9000.
             ## Skipped when already present in keycloak.extraEnv to avoid duplicate-key errors.
             {{- if not (has "KC_HEALTH_ENABLED" $extraEnvNames) }}

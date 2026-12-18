@@ -210,7 +210,7 @@ Update `replicaCount` in your values file for persistent changes. The default `t
 |-----|---------|-------------|
 | `image.registry` | `quay.io` | Image registry |
 | `image.repository` | `keycloak/keycloak` | Image repository |
-| `image.tag` | `26.6.2` | Image tag |
+| `image.tag` | `26.8.3` | Image tag |
 | `image.digest` | `""` | Digest takes precedence over tag — recommended for production |
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy |
 | `global.imagePullSecrets` | `[]` | Image pull secrets applied to all pods |
@@ -219,7 +219,7 @@ Update `replicaCount` in your values file for persistent changes. The default `t
 
 ```yaml
 image:
-  tag: "26.6.2"
+  tag: "26.8.3"
   digest: "sha256:<digest>"
 ```
 
@@ -387,6 +387,10 @@ cache:
   stack: kubernetes
   owners: 2
 ```
+
+The chart sets `KC_CACHE_EMBEDDED_NODE_NAME` to the pod name (for example `keycloak-0`), so Infinispan and JGroups log lines and metric tags keep the same node name across restarts. To use a different value, set `KC_CACHE_EMBEDDED_NODE_NAME` in `keycloak.extraEnv` and the chart will not emit its own.
+
+If you switch to the `jdbc-ping` stack, don't point two releases with different cluster names at the same database. Since Keycloak 26.8, nodes that find another cluster name in the shared database report themselves unhealthy unless the `stateless` feature is enabled.
 
 ---
 
@@ -859,7 +863,30 @@ startupProbe:
 
 ## Upgrading
 
-### 0.3.3 (current)
+### 0.3.x → 0.4.0 (Keycloak 26.6.2 → 26.8.3)
+
+**Use a recreate upgrade, not a rolling one.** Keycloak supports rolling updates only when the old and new pods run the same Keycloak version, so pods on 26.6 and 26.8 must not join one cluster. Scale the StatefulSet to zero first, then upgrade. Expect a short outage while the new pods start and run the database migration:
+
+```bash
+kubectl scale statefulset -l app.kubernetes.io/instance=<release> --replicas=0 -n <namespace>
+helm upgrade <release> arieotech/keycloak --version 0.4.0 -n <namespace> -f values.yaml
+```
+
+Back up the database before you upgrade. Keycloak migrates the schema on first start and won't roll it back.
+
+**Upstream changes to check before upgrading:**
+
+- **Admin REST API audience check (26.8.2).** Tokens used against the Admin REST API must now carry the `kc-admin-api` client scope. The upgrade adds it to `admin-cli` and `security-admin-console` automatically. Any custom client or service account that calls the Admin API (Terraform, CI automation, and so on) needs `kc-admin-api` assigned as a default or optional scope, or its calls fail with `401`.
+- **Login failures stored in the database (26.8.0).** Brute-force lockout state now persists in the database rather than only in Infinispan, which adds some database load. Set `--features=login-failures:v1` to restore the old behaviour. That option is deprecated.
+- **Shutdown timeout raised from 1s to 10s (26.7.0).** Nodes now wait up to 10 seconds for HTTP requests and cache rebalancing. The chart's default `terminationGracePeriodSeconds: 60` already covers this.
+- **SMTP STARTTLS is enforced when enabled (26.8.1).** Email sending fails if the SMTP server doesn't offer STARTTLS. Before this release it fell back to plaintext.
+- **OIDC response parameters in redirect URIs are rejected (26.7.3).** Redirect URIs that contain `state`, `code` or `session_state` are refused by default.
+
+See the upstream [upgrading guide](https://www.keycloak.org/docs/latest/upgrading/) for the full list, which also covers Organizations, Authorization Services, X.509 and SAML changes.
+
+**Chart change:** `KC_CACHE_EMBEDDED_NODE_NAME` is now set to the pod name. This is additive. If you already set it in `keycloak.extraEnv`, your value is kept.
+
+### 0.3.3
 
 **`init-quarkus` init container added (non-breaking rolling restart):**
 All pods will restart during upgrade. An `init-quarkus` init container now copies the Quarkus lib to a writable emptyDir so `readOnlyRootFilesystem: true` works correctly. No data loss occurs.
