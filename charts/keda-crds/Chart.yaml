@@ -1,14 +1,15 @@
 apiVersion: v2
 name: keda-crds
 description: >
-  CRD-only companion chart for KEDA 2.16.0. Installs ScaledObject, ScaledJob,
+  CRD-only companion chart for KEDA 2.21.2. Installs ScaledObject, ScaledJob,
   TriggerAuthentication, ClusterTriggerAuthentication, CloudEventSource, and
   ClusterCloudEventSource CRDs as Helm-managed resources so they can be versioned,
   upgraded, and rolled back independently of the KEDA operator — the Arieotech fix
   for upstream issue #5575. Safe for GitOps/ArgoCD workflows.
 type: application
-version: 0.1.0
-appVersion: "2.16.0"
+version: 0.2.0
+appVersion: "2.21.2"
+kubeVersion: ">=1.23.0-0"
 keywords:
   - keda
   - crds
@@ -29,11 +30,13 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/prerelease: "false"
   artifacthub.io/changes: |
+    - kind: changed
+      description: Re-vendor all six CRDs verbatim from the KEDA v2.21.2 release (keda-2.21.2-crds.yaml), replacing the abbreviated 2.16.0 schemas with the full upstream OpenAPI schemas
+      links:
+        - name: KEDA 2.21.2 release
+          url: https://github.com/kedacore/keda/releases/tag/v2.21.2
     - kind: added
-      description: >
-        Initial release — KEDA 2.16.0 CRDs as Helm-managed resources.
-        Arieotech fix for upstream issue #5575 (no CRD separation chart).
-        Enables independent CRD lifecycle management for GitOps/ArgoCD workflows.
+      description: Upstream CRD fields added since 2.16, e.g. status.triggersActivity on ScaledObject/ScaledJob, ScaledObject fallback.behavior and HPA behavior tolerance, boundServiceAccountToken, azureServicePrincipal and AWS podIdentity externalID on (Cluster)TriggerAuthentication, filePath on ClusterTriggerAuthentication, plus CRD-level validation markers (minimum, enum, minItems, CEL minReplicaCount <= maxReplicaCount)
   artifacthub.io/recommendations: |
     - url: https://artifacthub.io/packages/helm/arieotech/keda
   artifacthub.io/links: |
@@ -42,4 +45,4 @@ annotations:
     - name: CRD separation rationale (issue #5575)
       url: https://github.com/kedacore/charts/issues/5575
     - name: KEDA CRD documentation
-      url: https://keda.sh/docs/2.16/concepts/
+      url: https://keda.sh/docs/2.21/concepts/
