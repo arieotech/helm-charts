@@ -10,8 +10,12 @@ global:
 image:
   registry: ghcr.io
   repository: berriai/litellm
-  tag: "v1.92.0"
+  ## Pinned stable release. Never use floating tags (latest, main-latest,
+  ## main-stable, lts) — the schema rejects them.
+  tag: "v1.114.1"
   ## Set in production for immutability: sha256:<digest> (takes precedence over tag)
+  ## v1.114.1 multi-arch index digest (verify with `cosign verify`, see README):
+  ## digest: "sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6"
   digest: ""
   pullPolicy: IfNotPresent
 
@@ -165,11 +169,15 @@ serviceAccount:
   automountServiceAccountToken: false
 
 ## @section Pod security context (PSA restricted)
+## UID/GID 65532 is the image's own non-root user (LiteLLM >= 1.111). The image
+## also runs as an arbitrary UID provided the primary GID is 0 (OpenShift
+## restricted-v2 style). Runtime writes go to /tmp and /app/.cache, both
+## mounted as emptyDir by this chart.
 podSecurityContext:
   runAsNonRoot: true
-  runAsUser: 1000
-  runAsGroup: 1000
-  fsGroup: 1000
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
   seccompProfile:
     type: RuntimeDefault
 
@@ -178,7 +186,8 @@ securityContext:
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
   runAsNonRoot: true
-  runAsUser: 1000
+  runAsUser: 65532
+  runAsGroup: 65532
   capabilities:
     drop:
       - ALL
@@ -247,8 +256,8 @@ soc2:
 ## DPDP (India Digital Personal Data Protection Act) — PII stripping for AI workloads
 dpdp:
   piiMasking:
-    ## When enabled, adds LITELLM_REDACT_USER_API_KEY_INFO=True and turns on
-    ## guardrails to strip PII from prompts/responses before logging
+    ## When enabled, renders litellm_settings.redact_user_api_key_info and
+    ## redact_messages_in_exceptions into config.yaml
     enabled: true
     ## Fields to scrub from logs: email, phone, ip_address, etc.
     scrubFields:

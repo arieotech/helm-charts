@@ -29,7 +29,8 @@ data:
     litellm_settings:
       {{- toYaml .Values.config.litellm_settings | nindent 6 }}
       {{- if .Values.dpdp.piiMasking.enabled }}
-      ## DPDP: enable redaction guardrails
+      ## DPDP: redact API key metadata and message content from logs/exceptions
+      redact_user_api_key_info: true
       redact_messages_in_exceptions: true
       {{- end }}
       ## SOC2: structured JSON logging

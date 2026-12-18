@@ -1,6 +1,6 @@
 # Arieotech LiteLLM Helm Chart
 
-Production-grade [LiteLLM 1.92.0](https://litellm.ai) AI gateway chart — the first production Helm chart for LiteLLM.
+Production-grade [LiteLLM 1.114.1](https://litellm.ai) AI gateway chart — the first production Helm chart for LiteLLM.
 
 **Arieotech differentiator:** Ships with DPDP (India Digital Personal Data Protection Act) PII-stripping enabled by default, making it the only LiteLLM chart suitable for regulated AI workloads in India and markets with similar data residency requirements.
 
@@ -97,7 +97,7 @@ helm install litellm arieotech/litellm \
 ## DPDP Compliance (India Data Protection)
 
 When `dpdp.piiMasking.enabled: true` (default):
-- `LITELLM_REDACT_USER_API_KEY_INFO=True` — strips API keys from logs
+- `redact_user_api_key_info: true` — strips API key / user metadata from logging callbacks
 - `redact_messages_in_exceptions: true` — prevents prompt content from appearing in error logs
 - Fields masked: email, phone_number, ip_address, credit_card_number
 
@@ -142,6 +142,27 @@ config:
         api_key: "os.environ/ANTHROPIC_API_KEY"
 ```
 
+## Image and Security Context
+
+The chart runs `ghcr.io/berriai/litellm` as UID/GID `65532`, the non-root user
+built into the image since LiteLLM 1.111. The root filesystem is read-only;
+LiteLLM writes only to `/tmp` and `/app/.cache`, which the chart mounts as
+`emptyDir`. To run under a different UID (for example OpenShift
+`restricted-v2`), keep the primary GID at `0`.
+
+Pin a release tag (never `latest`, `main-latest`, `main-stable` or `lts`) and
+verify the signature before pinning the digest:
+
+```bash
+cosign verify \
+  --certificate-identity https://github.com/BerriAI/project-releaser/.github/workflows/release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/berriai/litellm:v1.114.1
+```
+
+When `database.enabled: true`, LiteLLM applies Prisma migrations at startup and
+copies the migration history to `LITELLM_MIGRATION_DIR` (`/tmp/litellm-migrations`).
+
 ## Production Checklist
 
 - [ ] `masterKey.existingSecret` set (never plaintext in production)
@@ -155,14 +176,14 @@ config:
 - [ ] `metrics.prometheusRule.enabled: true`
 - [ ] `dpdp.piiMasking.enabled: true` (already default)
 - [ ] `soc2.auditLogging.enabled: true` (already default)
-- [ ] Image digest pinned (`image.digest: sha256:...`)
+- [ ] Image signature verified with `cosign` and digest pinned (`image.digest: sha256:...`)
 - [ ] Ingress TLS configured
 
 ## Values Reference
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `image.tag` | `v1.92.0` | LiteLLM version |
+| `image.tag` | `v1.114.1` | LiteLLM version (latest upstream stable release) |
 | `replicaCount` | `2` | Number of replicas |
 | `masterKey.value` | `""` | Master key (use existingSecret in prod) |
 | `dpdp.piiMasking.enabled` | `true` | DPDP PII stripping |
