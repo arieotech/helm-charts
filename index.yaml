@@ -243,6 +243,86 @@ entries:
   keda:
   - annotations:
       artifacthub.io/changes: |
+        - kind: changed
+          description: Bump KEDA from 2.16.0 to 2.21.2 (includes fixes for CVE-2026-77524, GHSA-g2j2-cwr8-7p65, GHSA-cq2x-jhr2-mfr4 and GHSA-3873-j865-m24m)
+          links:
+            - name: KEDA 2.21.2 release
+              url: https://github.com/kedacore/keda/releases/tag/v2.21.2
+            - name: KEDA 2.21 migration guide
+              url: https://keda.sh/docs/2.21/migration/
+        - kind: security
+          description: Service account token audience enforcement (operator.serviceAccountTokens, operator.vault.kubernetesAuth) with a projected Vault token and per-ServiceAccount token-creation Roles
+          links:
+            - name: GHSA-637c-6jxx-4rwm
+              url: https://github.com/kedacore/keda/security/advisories/GHSA-637c-6jxx-4rwm
+        - kind: changed
+          description: Operator RBAC follows upstream 2.21.2 (events.k8s.io events, replicasets, endpointslices, limitranges); admission webhook RBAC gains HPA, workload, LimitRange read and events
+        - kind: changed
+          description: Metrics API Server logs through zap (--zap-log-level/--zap-encoder) instead of deprecated klog flags; metricsApiServer.logLevel is now a zap level (breaking)
+        - kind: added
+          description: operator.watchLabelSelector, operator.watchLabelSelectorForTriggerAuth, operator.leaderElectionID, tls.serviceMinVersion (TLS13), clusterDomain and rbac.aggregateToDefaultRoles values
+        - kind: fixed
+          description: Metrics API Server now targets this release's operator Service for gRPC instead of the hardcoded keda-operator default, so non-"keda" release names work
+        - kind: fixed
+          description: PrometheusRule used metric names that do not exist in KEDA 2.17+; KedaTriggerAuthenticationError replaced by KedaScalerErrors
+        - kind: fixed
+          description: Schema accepted logTimeFormat "nano", which the binary rejects; corrected to "nanos"
+      artifacthub.io/images: |
+        - name: keda-operator
+          image: ghcr.io/kedacore/keda:2.21.2
+        - name: keda-metrics-apiserver
+          image: ghcr.io/kedacore/keda-metrics-apiserver:2.21.2
+        - name: keda-admission-webhooks
+          image: ghcr.io/kedacore/keda-admission-webhooks:2.21.2
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: KEDA documentation
+          url: https://keda.sh/docs/2.21/
+        - name: Upstream namespace RBAC fix (issue #5943)
+          url: https://github.com/kedacore/charts/issues/5943
+        - name: CRD separation rationale (issue #5575)
+          url: https://github.com/kedacore/charts/issues/5575
+      artifacthub.io/prerelease: "false"
+      artifacthub.io/recommendations: |
+        - url: https://artifacthub.io/packages/helm/arieotech/keda-crds
+    apiVersion: v2
+    appVersion: 2.21.2
+    created: "2026-12-18T12:42:42.23087712Z"
+    dependencies:
+    - name: arieotech-lib
+      repository: file://../arieotech-lib
+      version: 0.2.0
+    description: 'Production-grade KEDA (Kubernetes Event-Driven Autoscaling) operator
+      chart. Fixes upstream namespace-scoped RBAC (issue #5943). Includes operator,
+      Metrics API Server, and Admission Webhooks. PSA restricted-mode, NetworkPolicy,
+      JSON Schema, SOC2/DPDP defaults, Istio Ambient support. Use keda-crds chart
+      to install CRDs separately (GitOps/ArgoCD safe). '
+    digest: 96e52339f2ab5ed84bf37fc155f524548be2c2cc48f39f0d5bc883d96f11971e
+    home: https://keda.sh
+    icon: https://keda.sh/img/logos/keda-icon-color.png
+    keywords:
+    - keda
+    - autoscaling
+    - hpa
+    - event-driven
+    - scaledobject
+    - karpenter
+    - kubernetes
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: helm@arieotech.com
+      name: Arieotech
+      url: https://arieotech.com
+    name: keda
+    sources:
+    - https://github.com/arieotech/helm-charts/tree/main/charts/keda
+    - https://github.com/kedacore/keda
+    type: application
+    urls:
+    - https://github.com/arieotech/helm-charts/releases/download/keda-0.2.0/keda-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/changes: |
         - kind: added
           description: >
             Initial release — production-grade KEDA 2.16.0 with fixed namespace-scoped RBAC
@@ -302,6 +382,57 @@ entries:
     - https://github.com/arieotech/helm-charts/releases/download/keda-0.1.0/keda-0.1.0.tgz
     version: 0.1.0
   keda-crds:
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: changed
+          description: Re-vendor all six CRDs verbatim from the KEDA v2.21.2 release (keda-2.21.2-crds.yaml), replacing the abbreviated 2.16.0 schemas with the full upstream OpenAPI schemas
+          links:
+            - name: KEDA 2.21.2 release
+              url: https://github.com/kedacore/keda/releases/tag/v2.21.2
+        - kind: added
+          description: Upstream CRD fields added since 2.16, e.g. status.triggersActivity on ScaledObject/ScaledJob, ScaledObject fallback.behavior and HPA behavior tolerance, boundServiceAccountToken, azureServicePrincipal and AWS podIdentity externalID on (Cluster)TriggerAuthentication, filePath on ClusterTriggerAuthentication, plus CRD-level validation markers (minimum, enum, minItems, CEL minReplicaCount <= maxReplicaCount)
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: KEDA operator chart
+          url: https://github.com/arieotech/helm-charts/tree/main/charts/keda
+        - name: CRD separation rationale (issue #5575)
+          url: https://github.com/kedacore/charts/issues/5575
+        - name: KEDA CRD documentation
+          url: https://keda.sh/docs/2.21/concepts/
+      artifacthub.io/prerelease: "false"
+      artifacthub.io/recommendations: |
+        - url: https://artifacthub.io/packages/helm/arieotech/keda
+    apiVersion: v2
+    appVersion: 2.21.2
+    created: "2026-12-18T12:42:42.446908346Z"
+    description: 'CRD-only companion chart for KEDA 2.21.2. Installs ScaledObject,
+      ScaledJob, TriggerAuthentication, ClusterTriggerAuthentication, CloudEventSource,
+      and ClusterCloudEventSource CRDs as Helm-managed resources so they can be versioned,
+      upgraded, and rolled back independently of the KEDA operator — the Arieotech
+      fix for upstream issue #5575. Safe for GitOps/ArgoCD workflows. '
+    digest: 8533e52b3bf46c0197cb97a708c01d6f81cde1d1c296c49aa117894389704c0a
+    home: https://keda.sh
+    icon: https://keda.sh/img/logos/keda-icon-color.png
+    keywords:
+    - keda
+    - crds
+    - autoscaling
+    - scaledobject
+    - gitops
+    - argocd
+    kubeVersion: '>=1.23.0-0'
+    maintainers:
+    - email: helm@arieotech.com
+      name: Arieotech
+      url: https://arieotech.com
+    name: keda-crds
+    sources:
+    - https://github.com/arieotech/helm-charts/tree/main/charts/keda-crds
+    - https://github.com/kedacore/keda
+    type: application
+    urls:
+    - https://github.com/arieotech/helm-charts/releases/download/keda-crds-0.2.0/keda-crds-0.2.0.tgz
+    version: 0.2.0
   - annotations:
       artifacthub.io/changes: |
         - kind: added
@@ -959,4 +1090,4 @@ entries:
     urls:
     - https://github.com/arieotech/helm-charts/releases/download/otel-collector-0.1.0/otel-collector-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-18T12:41:33.310642117Z"
+generated: "2026-12-18T12:42:43.120618165Z"
