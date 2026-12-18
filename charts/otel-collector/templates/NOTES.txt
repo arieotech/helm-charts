@@ -26,14 +26,14 @@ Self-metrics (Prometheus format):
   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "otel-collector.fullname" . }} 8888:8888
   curl http://localhost:8888/metrics
 
-{{- if not (dig "exporters" "otlp" "endpoint" "" .Values.config) }}
+{{- if not (or (dig "exporters" "otlp_grpc" "endpoint" "" .Values.config) (dig "exporters" "otlp_http" "endpoint" "" .Values.config) (dig "exporters" "otlp" "endpoint" "" .Values.config)) }}
 
 NOTE: no OTLP exporter endpoint is configured — pipelines currently use the
   debug exporter, so telemetry is not forwarded to a backend. For production,
   define your OTLP exporter and reference it from the pipeline exporters:
     config:
       exporters:
-        otlp:
+        otlp_grpc:
           endpoint: "https://your-backend:4317"
 
 {{- end }}

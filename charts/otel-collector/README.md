@@ -27,7 +27,7 @@ helm repo update
 helm install otel-collector arieotech/otel-collector \
   --namespace observability \
   --create-namespace \
-  --set config.exporters.otlp.endpoint=https://your-backend:4317
+  --set config.exporters.otlp_grpc.endpoint=https://your-backend:4317
 ```
 
 ## Deployment modes
@@ -67,7 +67,7 @@ config:
       send_batch_size: 10000
       timeout: 10s
   exporters:
-    otlp:
+    otlp_grpc:
       endpoint: "https://your-signoz-or-jaeger:4317"
   extensions:
     health_check:
@@ -78,16 +78,21 @@ config:
       traces:
         receivers: [otlp]
         processors: [memory_limiter, batch]
-        exporters: [otlp]
+        exporters: [otlp_grpc]
       metrics:
         receivers: [otlp]
         processors: [memory_limiter, batch]
-        exporters: [otlp]
+        exporters: [otlp_grpc]
       logs:
         receivers: [otlp]
         processors: [memory_limiter, batch]
-        exporters: [otlp]
+        exporters: [otlp_grpc]
 ```
+
+> **Collector 0.167.0:** the `batch` processor is deprecated upstream and logs a migration
+> warning at startup. It still works. To move off it, use exporter-level batching
+> (`sending_queue::batch` on the exporter) or the `queue_batch` processor — see the
+> [upstream migration guide](https://opentelemetry.io/blog/2026/collector-batching-migration/).
 
 ## Istio Ambient Mesh
 
@@ -140,7 +145,7 @@ redacts known PII fields (email, IP addresses, user IDs) before export.
 
 ## Production checklist
 
-- [ ] `config.exporters.otlp.endpoint` set to your observability backend
+- [ ] `config.exporters.otlp_grpc.endpoint` set to your observability backend
 - [ ] `image.digest` set for immutable pinning (preferred over tag in production)
 - [ ] `resources.requests` and `resources.limits` tuned for expected throughput
 - [ ] `config.processors.memory_limiter.limit_percentage` tuned (default 80%)
@@ -160,7 +165,7 @@ redacts known PII fields (email, IP addresses, user IDs) before export.
 | `replicaCount` | int | `2` | Replicas (ignored for daemonset) |
 | `image.registry` | string | `docker.io` | Image registry |
 | `image.repository` | string | `otel/opentelemetry-collector-contrib` | Image repository |
-| `image.tag` | string | `0.154.0` | Image tag (latest rejected) |
+| `image.tag` | string | `0.167.0` | Image tag (latest rejected) |
 | `image.digest` | string | `""` | Image digest (overrides tag) |
 | `config` | object | see values.yaml | Full OTel Collector pipeline YAML |
 | `ports.otlp.enabled` | bool | `true` | Enable OTLP gRPC port 4317 |

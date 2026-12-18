@@ -5,8 +5,8 @@ description: >
   adds full JSON Schema validation, Istio Ambient Mesh support, PSA restricted-mode security,
   and SOC2/DPDP compliance defaults. Supports Deployment and DaemonSet modes.
 type: application
-version: 0.1.0
-appVersion: "0.154.0"
+version: 0.2.0
+appVersion: "0.167.0"
 keywords:
   - opentelemetry
   - otel
@@ -32,11 +32,17 @@ annotations:
   artifacthub.io/license: Apache-2.0
   artifacthub.io/prerelease: "false"
   artifacthub.io/changes: |
-    - kind: added
-      description: Initial release — production OpenTelemetry Collector with full JSON Schema, Istio Ambient, SOC2/DPDP defaults
+    - kind: changed
+      description: Bump OpenTelemetry Collector (contrib) from 0.154.0 to 0.167.0
+    - kind: fixed
+      description: PrometheusRule dropped-data alerts now use the memory_limiter refused counters (renamed upstream in 0.155.0); the previous processor_dropped metrics no longer exist
+    - kind: changed
+      description: Docs and NOTES use the otlp_grpc exporter name instead of the deprecated otlp alias
+    - kind: deprecated
+      description: The batch processor in the default pipelines is deprecated upstream as of 0.167.0 and logs a migration warning; it still works and will be replaced in a later chart release
   artifacthub.io/images: |
     - name: otel-collector
-      image: otel/opentelemetry-collector-contrib:0.154.0
+      image: otel/opentelemetry-collector-contrib:0.167.0
   artifacthub.io/recommendations: |
     - url: https://artifacthub.io/packages/helm/arieotech/keycloak
   artifacthub.io/links: |
