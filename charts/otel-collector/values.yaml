@@ -8,7 +8,7 @@ global:
 image:
   registry: docker.io
   repository: otel/opentelemetry-collector-contrib
-  tag: "0.154.0"
+  tag: "0.167.0"
   digest: ""
   pullPolicy: IfNotPresent
 
@@ -92,6 +92,10 @@ config:
       check_interval: 5s
       limit_percentage: 80
       spike_limit_percentage: 25
+    ## The batch processor is deprecated upstream as of collector 0.167.0 and
+    ## logs a migration warning at startup. It still works; exporter-level
+    ## batching (sending_queue::batch) or the queue_batch processor replace it.
+    ## See https://opentelemetry.io/blog/2026/collector-batching-migration/
     batch:
       send_batch_size: 10000
       timeout: 10s
@@ -101,8 +105,9 @@ config:
     ## cleanly with no external backend. For production, define your OTLP
     ## exporter and switch the pipeline exporters below. An otlp exporter
     ## with an empty endpoint fails collector config validation at startup —
-    ## never ship one disabled-by-emptiness. Example:
-    ##   otlp:
+    ## never ship one disabled-by-emptiness. `otlp_grpc` / `otlp_http` are the
+    ## current exporter names (`otlp` / `otlphttp` are deprecated aliases). Example:
+    ##   otlp_grpc:
     ##     endpoint: "https://signoz-otel-collector:4317"
     debug:
       verbosity: normal

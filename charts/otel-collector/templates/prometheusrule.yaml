@@ -25,10 +25,15 @@ spec:
               The OpenTelemetry Collector has been unreachable for more than 5 minutes.
               Check pod status: kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/name={{ include "otel-collector.name" . }}
 
-        ## Alert: Collector is dropping spans — likely overloaded or backend unavailable
+        ## Alert: Collector is dropping spans — likely overloaded or backend unavailable.
+        ## Collector 0.155.0 renamed the memory_limiter counters to
+        ## otelcol_processor_memory_limiter_*; the exporter enqueue-failed counter
+        ## covers a full sending queue.
         - alert: OtelCollectorHighDroppedSpans
           expr: |
-            rate(otelcol_processor_dropped_spans_total{job="{{ include "otel-collector.fullname" . }}"}[5m]) > 0
+            rate(otelcol_processor_memory_limiter_refused_spans_total{job="{{ include "otel-collector.fullname" . }}"}[5m]) > 0
+            or
+            rate(otelcol_exporter_enqueue_failed_spans_total{job="{{ include "otel-collector.fullname" . }}"}[5m]) > 0
           for: 5m
           labels:
             severity: warning
@@ -42,7 +47,9 @@ spec:
         ## Alert: Collector is dropping metric data points
         - alert: OtelCollectorHighDroppedMetricPoints
           expr: |
-            rate(otelcol_processor_dropped_metric_points_total{job="{{ include "otel-collector.fullname" . }}"}[5m]) > 0
+            rate(otelcol_processor_memory_limiter_refused_metric_points_total{job="{{ include "otel-collector.fullname" . }}"}[5m]) > 0
+            or
+            rate(otelcol_exporter_enqueue_failed_metric_points_total{job="{{ include "otel-collector.fullname" . }}"}[5m]) > 0
           for: 5m
           labels:
             severity: warning

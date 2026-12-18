@@ -7,6 +7,41 @@ Chart versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ---
 
+## [0.2.0] — 2026-12-18
+
+### Changed
+- Bumped the collector image to `otel/opentelemetry-collector-contrib:0.167.0`
+  (from `0.154.0`); `appVersion` and Artifact Hub image metadata updated to match.
+- README, NOTES and `values.yaml` examples now use the `otlp_grpc` exporter name.
+  `otlp` (and `otlphttp`) are deprecated aliases upstream and log a warning.
+  NOTES still recognises an endpoint set on `otlp`, `otlp_grpc` or `otlp_http`.
+
+### Fixed
+- `OtelCollectorHighDroppedSpans` and `OtelCollectorHighDroppedMetricPoints` alerts
+  queried `otelcol_processor_dropped_*` metrics that the collector no longer emits, so
+  they could never fire. They now use the memory_limiter refused counters, which
+  collector 0.155.0 renamed to `otelcol_processor_memory_limiter_refused_*`, plus the
+  exporter `otelcol_exporter_enqueue_failed_*` counters for a full sending queue.
+
+### Deprecated
+- The `batch` processor used in the default pipelines is deprecated upstream as of
+  collector 0.167.0 and logs a migration warning at startup. It keeps working; the
+  default pipelines will move to exporter-level batching in a later chart release.
+  See the [upstream migration guide](https://opentelemetry.io/blog/2026/collector-batching-migration/).
+
+### Upgrade notes
+- No values changes are required for the chart's default configuration.
+- If you run a persistent sending queue last written by a collector older than
+  0.130.0, 0.167.0 no longer migrates its legacy metadata and the queue starts empty.
+- 0.167.0 rejects server TLS settings that set `ca_file`/`ca_pem` without
+  `client_ca_file` (feature gate `pkg.configtls.ValidateServerCAFile`). Check any
+  custom TLS settings on receivers.
+- Dashboards that hard-code `le` buckets for `otelcol_exporter_queue_batch_send_size_bytes`
+  or `otelcol_processor_batch_batch_send_size_bytes` need updating (new power-of-two
+  buckets since 0.157.0).
+
+---
+
 ## [0.1.0] — 2026-07-22
 
 ### Added
@@ -45,4 +80,5 @@ Chart versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `helm test` suite: health check and metrics endpoint connectivity tests.
 - Artifact Hub metadata complete.
 
+[0.2.0]: https://github.com/arieotech/helm-charts/releases/tag/otel-collector-0.2.0
 [0.1.0]: https://github.com/arieotech/helm-charts/releases/tag/otel-collector-0.1.0
