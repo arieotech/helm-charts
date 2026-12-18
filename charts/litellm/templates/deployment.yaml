@@ -61,6 +61,10 @@ spec:
                 secretKeyRef:
                   name: {{ include "litellm.databaseSecretName" . }}
                   key: {{ .Values.database.existingSecretKey | default "database-url" }}
+            ## Startup Prisma migrations copy the migration history to this
+            ## directory; it must be writable under readOnlyRootFilesystem.
+            - name: LITELLM_MIGRATION_DIR
+              value: /tmp/litellm-migrations
             {{- end }}
             ## Redis
             {{- if .Values.redis.enabled }}
@@ -75,11 +79,6 @@ spec:
                   name: {{ include "litellm.redisSecretName" . }}
                   key: {{ .Values.redis.existingSecretKey | default "redis-password" }}
             {{- end }}
-            {{- end }}
-            ## DPDP PII masking
-            {{- if .Values.dpdp.piiMasking.enabled }}
-            - name: LITELLM_REDACT_USER_API_KEY_INFO
-              value: "True"
             {{- end }}
             ## SOC2: structured JSON audit logs to stdout.
             ## Deliberately NOT --detailed_debug: that logs raw request/response
@@ -120,12 +119,12 @@ spec:
             - name: config
               mountPath: /etc/litellm
               readOnly: true
-            ## Writable tmp for LiteLLM internal scratch
+            ## Writable scratch: Prisma migration copy, UI runtime config
             - name: tmp
               mountPath: /tmp
-            ## Cache directory
+            ## Writable cache under the image's HOME (/app)
             - name: cache
-              mountPath: /.cache
+              mountPath: /app/.cache
             {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

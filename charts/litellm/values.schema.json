@@ -25,8 +25,8 @@
         "tag": {
           "type": "string",
           "minLength": 1,
-          "not": { "pattern": "^latest$" },
-          "description": "Version tag. 'latest' is rejected — pin to a specific version."
+          "not": { "pattern": "^(latest|main-latest|main-stable|lts|stable)$" },
+          "description": "Version tag. Floating tags (latest, main-latest, main-stable, lts, stable) are rejected — pin to a specific release such as v1.114.1."
         },
         "digest": {
           "type": "string",

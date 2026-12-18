@@ -5,8 +5,8 @@ description: >
   and 100+ LLM providers. PSA restricted-mode, NetworkPolicy, JSON Schema,
   SOC2 structured audit logging, DPDP PII-stripping defaults, Istio Ambient support.
 type: application
-version: 0.1.1
-appVersion: "1.92.0"
+version: 0.2.0
+appVersion: "1.114.1"
 keywords:
   - litellm
   - ai
@@ -34,13 +34,26 @@ annotations:
   artifacthub.io/prerelease: "false"
   artifacthub.io/images: |
     - name: litellm
-      image: ghcr.io/berriai/litellm:v1.92.0
+      image: ghcr.io/berriai/litellm:v1.114.1
   artifacthub.io/changes: |
+    - kind: changed
+      description: Bump LiteLLM from v1.92.0 to v1.114.1 (latest stable release).
+    - kind: changed
+      description: >
+        Run as UID/GID 65532, the non-root user of the consolidated LiteLLM image
+        (upstream v1.111.0), instead of 1000.
+    - kind: changed
+      description: Mount the writable cache emptyDir at /app/.cache (image HOME is /app) instead of /.cache.
+    - kind: added
+      description: >
+        Set LITELLM_MIGRATION_DIR=/tmp/litellm-migrations when database.enabled so
+        startup Prisma migrations work with a read-only root filesystem.
     - kind: fixed
       description: >
-        Helm test pod no longer carries the workload selector labels, which made
-        it match the Service selector and the NetworkPolicy podSelector (whose
-        egress rules dropped the test's own traffic).
+        dpdp.piiMasking now renders litellm_settings.redact_user_api_key_info;
+        the previous LITELLM_REDACT_USER_API_KEY_INFO env var was never read by LiteLLM.
+    - kind: changed
+      description: values.schema.json also rejects the floating main-latest, main-stable, lts and stable tags.
   artifacthub.io/links: |
     - name: LiteLLM proxy documentation
       url: https://docs.litellm.ai/docs/proxy/deploy

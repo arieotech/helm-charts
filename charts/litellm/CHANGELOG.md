@@ -3,6 +3,33 @@
 All notable changes to the LiteLLM Helm chart are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.2.0] — 2026-12-18
+
+### Changed
+- Bump LiteLLM from `v1.92.0` to `v1.114.1`, the latest upstream stable release
+  (the release notes for v1.93.0 through v1.114.1 apply; v1.114.1 also fixes a
+  v1.114.0 startup failure).
+- Pod and container now run as UID/GID `65532` (was `1000`). Since v1.111.0
+  upstream ships a single consolidated image whose built-in user is `65532`
+  and whose entrypoint is `/app/docker-entrypoint.sh`; the chart's
+  `--config`/`--port` arguments still select the monolithic proxy.
+- The writable cache `emptyDir` is mounted at `/app/.cache` (the image's
+  `HOME` is now `/app`) instead of `/.cache`.
+- `values.schema.json` rejects the floating `main-latest`, `main-stable`,
+  `lts` and `stable` tags in addition to `latest`.
+
+### Added
+- `LITELLM_MIGRATION_DIR=/tmp/litellm-migrations` is set when
+  `database.enabled: true`, so startup Prisma migrations can copy their
+  history to a writable path under the read-only root filesystem.
+- README section on the image's security context and `cosign` signature
+  verification.
+
+### Fixed
+- `dpdp.piiMasking.enabled` now renders `litellm_settings.redact_user_api_key_info: true`.
+  The `LITELLM_REDACT_USER_API_KEY_INFO` environment variable it set before is
+  not read by LiteLLM and has been removed.
+
 ## [0.1.1] — 2026-07-23
 
 ### Fixed
