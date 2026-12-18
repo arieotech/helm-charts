@@ -486,6 +486,64 @@ entries:
       artifacthub.io/category: security
       artifacthub.io/changes: |
         - kind: changed
+          description: "Bump Keycloak from 26.6.2 to 26.8.3. Minor-version upgrade: scale to 0 before helm upgrade (mixed-version clusters are not supported). See the README Upgrading section"
+        - kind: added
+          description: "Set KC_CACHE_EMBEDDED_NODE_NAME to the pod name (new in Keycloak 26.8) so Infinispan/JGroups logs and metrics have stable node names across restarts"
+        - kind: security
+          description: "Picks up upstream security fixes from 26.6.3 through 26.8.3, including CVE-2026-114461, CVE-2026-112206, CVE-2026-117691 and CVE-2026-107889"
+        - kind: changed
+          description: "Upstream 26.8.2 requires the kc-admin-api client scope on custom clients that call the Admin REST API. admin-cli and security-admin-console get it automatically"
+      artifacthub.io/containsSecurityUpdates: "true"
+      artifacthub.io/images: |
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.3
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Chart source
+          url: https://github.com/arieotech/helm-charts/tree/main/charts/keycloak
+        - name: Keycloak project
+          url: https://www.keycloak.org
+        - name: Keycloak documentation
+          url: https://www.keycloak.org/documentation
+        - name: Arieotech
+          url: https://arieotech.com
+      artifacthub.io/prerelease: "false"
+    apiVersion: v2
+    appVersion: 26.8.3
+    created: "2026-12-18T12:43:55.292809266Z"
+    dependencies:
+    - name: arieotech-lib
+      repository: file://../arieotech-lib
+      version: 0.2.0
+    description: 'Production-grade Keycloak IAM. HA clustering, PSA restricted-mode,
+      JSON Schema validation, SOC2 and DPDP compliance defaults. Uses the official
+      quay.io/keycloak/keycloak image. '
+    digest: e81a4bbed602b39413e1a4a499ef99a3e4395ebe56d262e3822c185bed7201fa
+    home: https://www.keycloak.org
+    icon: https://www.keycloak.org/resources/images/icon.svg
+    keywords:
+    - keycloak
+    - iam
+    - sso
+    - oidc
+    - oauth2
+    - identity
+    maintainers:
+    - email: helm@arieotech.com
+      name: Arieotech
+      url: https://arieotech.com
+    name: keycloak
+    sources:
+    - https://github.com/arieotech/helm-charts/tree/main/charts/keycloak
+    - https://github.com/keycloak/keycloak
+    type: application
+    urls:
+    - https://github.com/arieotech/helm-charts/releases/download/keycloak-0.4.0/keycloak-0.4.0.tgz
+    version: 0.4.0
+  - annotations:
+      artifacthub.io/category: security
+      artifacthub.io/changes: |
+        - kind: changed
           description: "Bump arieotech-lib dependency to 0.2.0 (adds Istio Ambient helpers used by the new keda chart; no functional change for keycloak)"
       artifacthub.io/containsSecurityUpdates: "false"
       artifacthub.io/images: |
@@ -939,6 +997,70 @@ entries:
   litellm:
   - annotations:
       artifacthub.io/changes: |
+        - kind: changed
+          description: Bump LiteLLM from v1.92.0 to v1.114.1 (latest stable release).
+        - kind: changed
+          description: >
+            Run as UID/GID 65532, the non-root user of the consolidated LiteLLM image
+            (upstream v1.111.0), instead of 1000.
+        - kind: changed
+          description: Mount the writable cache emptyDir at /app/.cache (image HOME is /app) instead of /.cache.
+        - kind: added
+          description: >
+            Set LITELLM_MIGRATION_DIR=/tmp/litellm-migrations when database.enabled so
+            startup Prisma migrations work with a read-only root filesystem.
+        - kind: fixed
+          description: >
+            dpdp.piiMasking now renders litellm_settings.redact_user_api_key_info;
+            the previous LITELLM_REDACT_USER_API_KEY_INFO env var was never read by LiteLLM.
+        - kind: changed
+          description: values.schema.json also rejects the floating main-latest, main-stable, lts and stable tags.
+      artifacthub.io/images: |
+        - name: litellm
+          image: ghcr.io/berriai/litellm:v1.114.1
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: LiteLLM proxy documentation
+          url: https://docs.litellm.ai/docs/proxy/deploy
+        - name: Arieotech chart standards
+          url: https://github.com/arieotech/helm-charts/blob/main/docs/chart-standards.md
+      artifacthub.io/prerelease: "false"
+    apiVersion: v2
+    appVersion: 1.114.1
+    created: "2026-12-18T12:43:55.568126844Z"
+    dependencies:
+    - name: arieotech-lib
+      repository: file://../arieotech-lib
+      version: 0.2.0
+    description: 'Production-grade LiteLLM AI gateway. Unified proxy for OpenAI, Anthropic,
+      Bedrock, and 100+ LLM providers. PSA restricted-mode, NetworkPolicy, JSON Schema,
+      SOC2 structured audit logging, DPDP PII-stripping defaults, Istio Ambient support. '
+    digest: c87833c358fdf71a9cce1ab33bdbda0f434c185462a1a18a5886b490ea18fac4
+    home: https://litellm.ai
+    keywords:
+    - litellm
+    - ai
+    - llm
+    - gateway
+    - openai
+    - anthropic
+    - bedrock
+    - mlops
+    - dpdp
+    maintainers:
+    - email: helm@arieotech.com
+      name: Arieotech
+      url: https://arieotech.com
+    name: litellm
+    sources:
+    - https://github.com/arieotech/helm-charts/tree/main/charts/litellm
+    - https://github.com/BerriAI/litellm
+    type: application
+    urls:
+    - https://github.com/arieotech/helm-charts/releases/download/litellm-0.2.0/litellm-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/changes: |
         - kind: fixed
           description: >
             Helm test pod no longer carries the workload selector labels, which made
@@ -1090,4 +1212,4 @@ entries:
     urls:
     - https://github.com/arieotech/helm-charts/releases/download/otel-collector-0.1.0/otel-collector-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-18T12:42:43.120618165Z"
+generated: "2026-12-18T12:43:55.849769349Z"
