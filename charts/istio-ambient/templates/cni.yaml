@@ -1,0 +1,238 @@
+## istio-cni: per-node agent that redirects each ambient pod's traffic into ztunnel.
+## ConfigMap keys, args, env, capabilities and host mounts follow the upstream istio-cni
+## chart's ambient profile (Istio 1.32.2). Chained onto the cluster's existing CNI plugin.
+## Runs as root with NET_ADMIN, NET_RAW, SYS_PTRACE, SYS_ADMIN and DAC_OVERRIDE, and
+## mounts host paths: the install namespace needs the "privileged" Pod Security level.
+## Arieotech additions: memory limit (also sets GOMEMLIMIT), SYSTEM_NAMESPACE so the
+## agent finds ztunnel outside istio-system, JSON logs when soc2.auditLogging.enabled.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: istio-cni
+  namespace: {{ .Release.Namespace }}
+  labels:
+    k8s-app: istio-cni-node
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 4 }}
+{{- include "istio-ambient.imagePullSecrets" . }}
+---
+{{- $cniConfig := dict
+  "CURRENT_AGENT_VERSION" .Values.global.tag
+  "AMBIENT_ENABLED" "true"
+  "AMBIENT_ENABLEMENT_SELECTOR" (list
+      (dict "podSelector" (dict "matchLabels" (dict "istio.io/dataplane-mode" "ambient")))
+      (dict "namespaceSelector" (dict "matchLabels" (dict "istio.io/dataplane-mode" "ambient"))
+            "podSelector" (dict "matchExpressions" (list (dict "key" "istio.io/dataplane-mode" "operator" "NotIn" "values" (list "none"))))) | toYaml)
+  "AMBIENT_DNS_CAPTURE" (toString .Values.cni.ambient.dnsCapture)
+  "AMBIENT_IPV6" (toString .Values.cni.ambient.ipv6)
+  "AMBIENT_RECONCILE_POD_RULES_ON_STARTUP" (toString .Values.cni.ambient.reconcilePodRulesOnStartup)
+  "ENABLE_AMBIENT_DETECTION_RETRY" "false"
+  "ISTIO_OWNED_CNI_CONFIG" "false"
+  "CHAINED_CNI_PLUGIN" "true"
+  "EXCLUDE_NAMESPACES" (join "," .Values.cni.excludeNamespaces)
+  "REPAIR_ENABLED" (toString .Values.cni.repair.enabled)
+  "REPAIR_LABEL_PODS" "false"
+  "REPAIR_DELETE_PODS" "false"
+  "REPAIR_REPAIR_PODS" "true"
+  "REPAIR_INIT_CONTAINER_NAME" "istio-validation"
+  "REPAIR_BROKEN_POD_LABEL_KEY" "cni.istio.io/uninitialized"
+  "REPAIR_BROKEN_POD_LABEL_VALUE" "true"
+  "NATIVE_NFTABLES" (toString .Values.cni.nativeNftables)
+}}
+{{- range $k, $v := .Values.cni.env }}
+{{- $_ := set $cniConfig $k (toString $v) }}
+{{- end }}
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: istio-cni-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    k8s-app: istio-cni-node
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 4 }}
+data:
+  {{- range $k, $v := $cniConfig }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}
+---
+## The DaemonSet name istio-cni-node is fixed: the CNI plugin falls back on it and the
+## istio-cni-ambient ClusterRole pins it in resourceNames.
+kind: DaemonSet
+apiVersion: apps/v1
+metadata:
+  name: istio-cni-node
+  namespace: {{ .Release.Namespace }}
+  labels:
+    k8s-app: istio-cni-node
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      k8s-app: istio-cni-node
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 1
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        k8s-app: istio-cni-node
+        sidecar.istio.io/inject: "false"
+        istio.io/dataplane-mode: none
+        {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 8 }}
+        {{- with .Values.cni.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        sidecar.istio.io/inject: "false"
+        {{- if .Values.metrics.enabled }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "15014"
+        prometheus.io/path: /metrics
+        {{- end }}
+        ## Kubernetes < 1.30 reads AppArmor only from this annotation; newer versions
+        ## also read securityContext.appArmorProfile, set below.
+        container.apparmor.security.beta.kubernetes.io/install-cni: unconfined
+        checksum/cni-config: {{ toJson $cniConfig | sha256sum }}
+        {{- include "istio-ambient.dpdpAnnotations" . | nindent 8 }}
+        {{- with .Values.cni.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: istio-cni
+      {{- include "istio-ambient.imagePullSecrets" . | nindent 6 }}
+      priorityClassName: {{ .Values.cni.priorityClassName | quote }}
+      terminationGracePeriodSeconds: {{ .Values.cni.terminationGracePeriodSeconds }}
+      {{- with .Values.cni.seccompProfile }}
+      securityContext:
+        seccompProfile:
+          {{- toYaml . | nindent 10 }}
+      {{- end }}
+      {{- with .Values.cni.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.cni.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: install-cni
+          image: {{ include "istio-ambient.image" .Values.cni.image | quote }}
+          imagePullPolicy: {{ .Values.cni.image.pullPolicy }}
+          ports:
+            - containerPort: 15014
+              name: metrics
+              protocol: TCP
+            - containerPort: 8000
+              name: health
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8000
+          securityContext:
+            privileged: false
+            runAsGroup: 0
+            runAsUser: 0
+            runAsNonRoot: false
+            appArmorProfile:
+              type: Unconfined
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_ADMIN     # ipset and route tables
+                - NET_RAW       # iptables nat table
+                - SYS_PTRACE    # inspect pod network namespaces
+                - SYS_ADMIN     # open network namespaces under /proc
+                - DAC_OVERRIDE  # write into host paths owned by other users
+          command: ["install-cni"]
+          args:
+            {{- if .Values.soc2.auditLogging.enabled }}
+            - --log_as_json
+            {{- end }}
+            - --log_output_level={{ .Values.cni.logLevel }}
+          envFrom:
+            - configMapRef:
+                name: istio-cni-config
+          env:
+            - name: REPAIR_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: REPAIR_RUN_AS_DAEMON
+              value: "true"
+            - name: REPAIR_SIDECAR_ANNOTATION
+              value: sidecar.istio.io/status
+            - name: ALLOW_SWITCH_TO_HOST_NS
+              value: "true"
+            ## The agent recognises ztunnel pods by namespace + app=ztunnel. Upstream
+            ## leaves this at its built-in default (istio-system); set it so the chart
+            ## also works in any other namespace.
+            - name: SYSTEM_NAMESPACE
+              value: {{ .Release.Namespace }}
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: spec.nodeName
+            - name: GOMEMLIMIT
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.memory
+                  divisor: "1"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          volumeMounts:
+            - mountPath: /host/opt/cni/bin
+              name: cni-bin-dir
+            - mountPath: /host/proc
+              name: cni-host-procfs
+              readOnly: true
+            - mountPath: /host/etc/cni/net.d
+              name: cni-net-dir
+            - mountPath: /var/run/istio-cni
+              name: cni-socket-dir
+            - mountPath: /host/var/run/netns
+              mountPropagation: HostToContainer
+              name: cni-netns-dir
+            - mountPath: /var/run/ztunnel
+              name: cni-ztunnel-sock-dir
+          resources:
+            {{- toYaml .Values.cni.resources | nindent 12 }}
+      volumes:
+        ## GKE keeps CNI binaries in /home/kubernetes/bin. Like upstream, detect GKE from
+        ## the server version when cniBinDir is left at its default.
+        {{- $binDir := .Values.cni.cniBinDir }}
+        {{- if and (eq $binDir "/opt/cni/bin") (contains "-gke" .Capabilities.KubeVersion.GitVersion) }}
+        {{- $binDir = "/home/kubernetes/bin" }}
+        {{- end }}
+        - name: cni-bin-dir
+          hostPath:
+            path: {{ $binDir }}
+        - name: cni-host-procfs
+          hostPath:
+            path: /proc
+            type: Directory
+        - name: cni-ztunnel-sock-dir
+          hostPath:
+            path: /var/run/ztunnel
+            type: DirectoryOrCreate
+        - name: cni-net-dir
+          hostPath:
+            path: {{ .Values.cni.cniConfDir }}
+        - name: cni-socket-dir
+          hostPath:
+            path: /var/run/istio-cni
+        ## DirectoryOrCreate: the CNI may not bind-mount this until the first
+        ## non-hostNetwork pod lands on the node.
+        - name: cni-netns-dir
+          hostPath:
+            path: {{ .Values.cni.cniNetnsDir }}
+            type: DirectoryOrCreate

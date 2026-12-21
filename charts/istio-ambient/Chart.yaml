@@ -1,0 +1,65 @@
+apiVersion: v2
+name: istio-ambient
+description: >
+  Production-grade Istio Ambient Mesh in one chart. Installs istiod, istio-cni and ztunnel
+  for Istio 1.32.2 with one `helm install`, where upstream needs four charts installed in
+  order. NetworkPolicy on by default for all three components, restricted-PSA istiod,
+  STRICT mesh-wide mTLS and JSON audit logging (SOC2), optional waypoint Gateways, full
+  JSON Schema validation, PodDisruptionBudget, HPA, ServiceMonitor and PrometheusRule.
+  Pair with the istio-ambient-crds chart.
+type: application
+version: 0.1.0
+appVersion: "1.32.2"
+kubeVersion: ">=1.30.0-0"
+keywords:
+  - istio
+  - ambient
+  - service-mesh
+  - ztunnel
+  - waypoint
+  - mtls
+  - zero-trust
+  - networking
+home: https://istio.io/latest/docs/ambient/
+sources:
+  - https://github.com/arieotech/helm-charts/tree/main/charts/istio-ambient
+  - https://github.com/istio/istio/tree/1.32.2/manifests/charts
+icon: https://raw.githubusercontent.com/istio/istio/master/logo/istio-bluelogo-whitebackground-unframed.svg
+maintainers:
+  - name: Arieotech
+    email: helm@arieotech.com
+    url: https://arieotech.com
+dependencies:
+  - name: arieotech-lib
+    version: "0.2.0"
+    repository: "file://../arieotech-lib"
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/prerelease: "false"
+  artifacthub.io/changes: |
+    - kind: added
+      description: >
+        Initial release. istiod, istio-cni and ztunnel for Istio 1.32.2 in one chart. RBAC,
+        container args, env, ports and the injector/waypoint templates follow the upstream
+        ambient profile; Arieotech adds NetworkPolicy, PDB, HPA, PSA-restricted istiod,
+        STRICT mTLS, JSON logging, waypoint Gateways, ServiceMonitor, PrometheusRule and a
+        full JSON Schema.
+  artifacthub.io/images: |
+    - name: pilot
+      image: docker.io/istio/pilot:1.32.2-distroless
+    - name: ztunnel
+      image: docker.io/istio/ztunnel:1.32.2-distroless
+    - name: install-cni
+      image: docker.io/istio/install-cni:1.32.2-distroless
+    - name: proxyv2
+      image: docker.io/istio/proxyv2:1.32.2-distroless
+  artifacthub.io/recommendations: |
+    - url: https://artifacthub.io/packages/helm/arieotech/istio-ambient-crds
+    - url: https://artifacthub.io/packages/helm/arieotech/otel-collector
+  artifacthub.io/links: |
+    - name: Istio ambient mode documentation
+      url: https://istio.io/latest/docs/ambient/
+    - name: CRD companion chart
+      url: https://github.com/arieotech/helm-charts/tree/main/charts/istio-ambient-crds
+    - name: Ambient platform prerequisites (Cilium, GKE, k3s, ...)
+      url: https://istio.io/latest/docs/ambient/install/platform-prerequisites/

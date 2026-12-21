@@ -1,0 +1,392 @@
+## Arieotech Istio Ambient Mesh: production defaults
+## One chart installs the whole ambient data and control plane: istiod, istio-cni and ztunnel.
+## Install the istio-ambient-crds chart first (or at ArgoCD sync-wave -1).
+## See values.schema.json for validation rules.
+##
+## Namespace: install into istio-system. Every component follows .Release.Namespace, so
+## another namespace works, but istio-system is what istioctl and most docs expect.
+##
+## Pod Security Admission: ztunnel and istio-cni need host-level capabilities
+## (NET_ADMIN, SYS_ADMIN, hostPath) and CANNOT run under the "restricted" or "baseline"
+## profile. The install namespace must be labeled:
+##   pod-security.kubernetes.io/enforce: privileged
+## istiod itself is restricted-compatible. Your application namespaces stay restricted:
+## ambient mode injects nothing into application pods.
+
+## @section Global
+global:
+  ## Image pull secrets for every pod this chart creates, and for waypoint proxies
+  ## that istiod creates at runtime.
+  imagePullSecrets: []
+  ## Registry and version istiod uses when it creates waypoint proxies (image: proxyv2).
+  ## The three components below have their own image blocks.
+  hub: docker.io/istio
+  tag: "1.32.2"
+  ## Image variant. distroless has no shell or package manager (smaller attack surface).
+  variant: distroless
+  ## Kubernetes cluster ID (CLUSTER_ID). Change only for multi-cluster meshes.
+  clusterId: Kubernetes
+  ## Kubernetes DNS domain.
+  clusterDomain: cluster.local
+  ## SPIFFE trust domain for workload identities.
+  trustDomain: cluster.local
+  ## Network name, for multi-network meshes. Leave empty for a single network.
+  network: ""
+
+## Name overrides only affect labels. Istio resource names (istiod, ztunnel,
+## istio-cni-node, istio, istio-sidecar-injector, ...) are fixed: the Istio binaries and
+## istioctl look them up by name.
+nameOverride: ""
+fullnameOverride: ""
+
+## Extra labels added to every resource.
+commonLabels: {}
+
+## @section Mesh configuration
+## Merged over the chart's defaults and written to the "istio" ConfigMap. Accepts any
+## MeshConfig field: https://istio.io/latest/docs/reference/config/istio.mesh.v1alpha1/
+## Example: send access logs to an OpenTelemetry collector:
+##   meshConfig:
+##     extensionProviders:
+##       - name: otel
+##         envoyOtelAls:
+##           service: otel-collector.observability.svc.cluster.local
+##           port: 4317
+meshConfig: {}
+
+## @section istiod: control plane (Deployment)
+## Restricted-PSA compatible. Runs as UID 1337 (Istio convention).
+istiod:
+  image:
+    registry: docker.io
+    repository: istio/pilot
+    tag: "1.32.2-distroless"
+    ## sha256 digest. Takes precedence over tag. Pin it in production
+    ## (the README lists the digest for each release).
+    digest: ""
+    pullPolicy: IfNotPresent
+
+  ## Used when autoscaling.enabled is false.
+  replicaCount: 2
+
+  autoscaling:
+    enabled: true
+    ## 2 or more so a node drain or zone loss never removes the only control plane.
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      ## No CPU limit: istiod bursts during config pushes and CPU throttling delays them.
+      memory: 4Gi
+
+  ## Log level per scope, e.g. "default:info,ads:warn".
+  logLevel: "default:info"
+  ## Close xDS connections after this long so proxies rebalance across istiod replicas.
+  keepaliveMaxServerConnectionAge: 30m
+  ## Percentage of requests to trace (0.0-100.0), PILOT_TRACE_SAMPLING.
+  traceSampling: 1.0
+
+  ## Extra environment variables for istiod, as a map (name: value).
+  ## PILOT_ENABLE_AMBIENT is always set to "true" by the chart.
+  env: {}
+
+  serviceAccount:
+    annotations: {}
+
+  podAnnotations: {}
+  podLabels: {}
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1337
+    runAsGroup: 1337
+    fsGroup: 1337
+    seccompProfile:
+      type: RuntimeDefault
+
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+
+  readinessProbe:
+    httpGet:
+      path: /ready
+      port: 8080
+    initialDelaySeconds: 1
+    periodSeconds: 3
+    timeoutSeconds: 5
+
+  nodeSelector:
+    kubernetes.io/os: linux
+  ## istiod must schedule before istio-cni is ready, so it tolerates the CNI taint.
+  tolerations:
+    - key: cni.istio.io/not-ready
+      operator: Exists
+    - key: CriticalAddonsOnly
+      operator: Exists
+  ## Spread replicas across nodes.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app: istiod
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app: istiod
+  priorityClassName: system-cluster-critical
+  terminationGracePeriodSeconds: 30
+
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+## @section Sidecar injector and waypoint templates
+## istiod renders waypoint proxies from the templates in the istio-sidecar-injector
+## ConfigMap, so that ConfigMap is always installed.
+sidecarInjector:
+  ## Install the MutatingWebhookConfiguration that injects Envoy sidecars into pods in
+  ## namespaces labeled istio-injection=enabled. Ambient mode does not need it. Off by
+  ## default: one less fail-closed webhook on pod creation. Turn on only if you run
+  ## sidecar and ambient workloads side by side.
+  webhook:
+    enabled: false
+  ## Sidecar and waypoint proxy defaults (Envoy). Passed through to istiod unchanged, in
+  ## upstream's value layout.
+  proxy:
+    logLevel: warning
+    componentLogLevel: "misc:error"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 2000m
+        memory: 1024Mi
+
+## @section Waypoints
+waypoint:
+  ## Scheduling and resources for waypoint proxy Deployments that istiod creates.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+
+## Waypoint proxies (L7 processing for ambient workloads), one Gateway per entry.
+## Requires the Kubernetes Gateway API CRDs (see README, Prerequisites).
+## Each entry renders a Gateway with gatewayClassName: istio-waypoint.
+##   - name: waypoint             # Gateway name
+##     namespace: payments        # namespace to serve (must exist)
+##     trafficType: service       # service | workload | all | none (default service)
+## The chart does not label namespaces. To send a namespace's traffic through the
+## waypoint, label it yourself: kubectl label ns payments istio.io/use-waypoint=waypoint
+waypoints: []
+
+## @section ztunnel: L4 data plane (DaemonSet, one per node)
+## Needs NET_ADMIN, SYS_ADMIN and NET_RAW and runs as root: see the PSA note at the top.
+ztunnel:
+  image:
+    registry: docker.io
+    repository: istio/ztunnel
+    tag: "1.32.2-distroless"
+    digest: ""
+    pullPolicy: IfNotPresent
+
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      ## Memory limit only. ztunnel sizes its worker threads from limits.cpu, and a CPU
+      ## limit throttles every connection on the node.
+      memory: 1Gi
+
+  ## RUST_LOG value, e.g. "info" or "info,access=debug".
+  logLevel: info
+
+  ## Extra environment variables, as a map (name: value).
+  env: {}
+
+  podAnnotations: {}
+  podLabels: {}
+
+  readinessProbe:
+    httpGet:
+      path: /healthz/ready
+      port: 15021
+
+  nodeSelector:
+    kubernetes.io/os: linux
+  ## ztunnel must run on every node that runs ambient workloads, so it tolerates all taints.
+  tolerations:
+    - effect: NoSchedule
+      operator: Exists
+    - key: CriticalAddonsOnly
+      operator: Exists
+    - effect: NoExecute
+      operator: Exists
+  priorityClassName: system-node-critical
+  terminationGracePeriodSeconds: 30
+  ## Optional seccomp profile for the pod. Empty uses the runtime's default behaviour.
+  seccompProfile: {}
+
+## @section istio-cni: node agent (DaemonSet, one per node)
+## Sets up traffic redirection into ztunnel for each ambient pod. Chained onto your
+## existing CNI plugin.
+cni:
+  image:
+    registry: docker.io
+    repository: istio/install-cni
+    tag: "1.32.2-distroless"
+    digest: ""
+    pullPolicy: IfNotPresent
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 100Mi
+    limits:
+      memory: 512Mi
+
+  logLevel: info
+
+  ## Host paths. Defaults suit most distributions. Values for other platforms (from
+  ## upstream's platform profiles):
+  ##   GKE:       cniBinDir: /home/kubernetes/bin   (auto-detected; also set resourceQuota.enabled: true)
+  ##   k3s:       cniBinDir: /var/lib/rancher/k3s/data/cni
+  ##              cniConfDir: /var/lib/rancher/k3s/agent/etc/cni/net.d
+  ##   MicroK8s:  cniBinDir: /var/snap/microk8s/current/opt/cni/bin
+  ##              cniConfDir: /var/snap/microk8s/current/args/cni-network
+  ##   minikube:  cniNetnsDir: /var/run/docker/netns
+  cniBinDir: /opt/cni/bin
+  cniConfDir: /etc/cni/net.d
+  cniNetnsDir: /var/run/netns
+
+  ## Pods in these namespaces are never redirected.
+  excludeNamespaces:
+    - kube-system
+
+  ambient:
+    ## Redirect DNS from ambient pods to ztunnel's DNS proxy.
+    dnsCapture: true
+    ipv6: true
+    ## Re-apply redirection rules for existing pods when the agent restarts.
+    reconcilePodRulesOnStartup: true
+
+  ## Use native nftables instead of iptables (needs a recent kernel and nftables on nodes).
+  nativeNftables: false
+
+  ## Repair pods that started before the CNI plugin was ready on their node.
+  repair:
+    enabled: true
+
+  ## Extra environment variables, as a map (name: value).
+  env: {}
+
+  podAnnotations: {}
+  podLabels: {}
+
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+    - effect: NoSchedule
+      operator: Exists
+    - key: CriticalAddonsOnly
+      operator: Exists
+    - effect: NoExecute
+      operator: Exists
+  priorityClassName: system-node-critical
+  terminationGracePeriodSeconds: 30
+  seccompProfile: {}
+
+## @section Platform: ResourceQuota for node-critical pods
+## GKE admits system-node-critical pods (ztunnel, istio-cni) outside kube-system only if
+## a ResourceQuota covers that priority class. Enable on GKE.
+resourceQuota:
+  enabled: false
+  ## Upper bound on system-node-critical pods in the namespace (2 per node).
+  pods: 5000
+
+## @section NetworkPolicy (enabled by default)
+networkPolicy:
+  enabled: true
+  ## CIDR of the Kubernetes API server. When set, istiod and istio-cni may reach it
+  ## only at that CIDR; when empty, they may reach any address on 443/6443.
+  kubeApiServerCIDR: ""
+  istiod:
+    ## istiod fetches JWKS for RequestAuthentication from user-defined URLs. The default
+    ## policy allows HTTPS (443) egress to anywhere for this. Add stricter rules here and
+    ## set the CIDR above if you need to lock it down.
+    extraIngress: []
+    extraEgress: []
+  ztunnel:
+    ## ztunnel's own network namespace carries only control traffic (istiod xDS/CA,
+    ## metrics, readiness). Application traffic runs inside each pod's namespace, where
+    ## your own NetworkPolicies apply. Egress stays open (as upstream does) because
+    ## ztunnel forwards DNS and HBONE on behalf of pods.
+    extraIngress: []
+  cni:
+    extraIngress: []
+    extraEgress: []
+
+## @section Metrics
+metrics:
+  enabled: true
+  serviceMonitor:
+    ## Needs the Prometheus Operator CRDs.
+    enabled: false
+    namespace: ""
+    labels: {}
+    interval: "30s"
+    scrapeTimeout: "10s"
+  prometheusRule:
+    enabled: false
+    namespace: ""
+    labels: {}
+    additionalRules: []
+
+## @section SOC2 compliance defaults
+soc2:
+  auditLogging:
+    ## Structured JSON logs on stdout from istiod, ztunnel and istio-cni, plus JSON access
+    ## logs from waypoint proxies (meshConfig accessLogFile/accessLogEncoding).
+    enabled: true
+  mtls:
+    ## Mesh-wide PeerAuthentication in the install namespace (the mesh root namespace).
+    ## STRICT: ambient workloads accept only mutual TLS (HBONE). Clients outside the mesh
+    ## can no longer reach them in plaintext.
+    ## PERMISSIVE: accept both mTLS and plaintext (use while migrating).
+    ## "": create no PeerAuthentication.
+    mode: STRICT
+
+## @section DPDP compliance defaults
+dpdp:
+  dataResidency:
+    ## Annotate the chart's pods with dpdp.arieotech.com/data-residency-region.
+    enabled: false
+    region: ""

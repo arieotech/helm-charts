@@ -1,0 +1,23 @@
+{{- $replicas := ternary .Values.istiod.autoscaling.minReplicas .Values.istiod.replicaCount .Values.istiod.autoscaling.enabled }}
+{{- if and .Values.istiod.pdb.enabled (gt (int $replicas) 1) }}
+## Rendered only with 2+ replicas: a PDB on a single replica blocks node drains
+## (kubernetes/kubernetes#93476).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: istiod
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: istiod
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 4 }}
+spec:
+  {{- if hasKey .Values.istiod.pdb "maxUnavailable" }}
+  maxUnavailable: {{ .Values.istiod.pdb.maxUnavailable }}
+  {{- else }}
+  minAvailable: {{ default 1 .Values.istiod.pdb.minAvailable }}
+  {{- end }}
+  selector:
+    matchLabels:
+      app: istiod
+      istio: pilot
+{{- end }}

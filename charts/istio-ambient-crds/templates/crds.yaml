@@ -1,0 +1,27 @@
+{{- /*
+Istio 1.32.2 CRDs.
+Source: https://github.com/istio/istio/blob/1.32.2/manifests/charts/base/files/crd-all.gen.yaml
+files/crd-all.gen.yaml is the upstream file, unchanged. This template only replaces each
+CRD's metadata.labels and metadata.annotations, as the upstream base chart does, so the
+CRDs are Helm-managed. Every spec is upstream's unchanged (toYaml re-serializes it, so key
+order and quoting may differ from the file, but the parsed content is identical).
+To bump Istio: copy the new crd-all.gen.yaml over files/ (with LF line endings, since
+the split below matches "\n---\n").
+*/ -}}
+{{- $labels := include "istio-ambient-crds.labels" . | fromYaml }}
+{{- $annotations := include "istio-ambient-crds.annotations" . | fromYaml }}
+{{- range $crd := .Files.Get "files/crd-all.gen.yaml" | splitList "\n---\n" }}
+{{- $obj := $crd | fromYaml }}
+{{- if and $obj (hasKey $obj "metadata") }}
+{{- if not (has $obj.metadata.name $.Values.excludedCRDs) }}
+{{- $_ := set $obj.metadata "labels" $labels }}
+{{- if $annotations }}
+{{- $_ := set $obj.metadata "annotations" $annotations }}
+{{- else }}
+{{- $_ := unset $obj.metadata "annotations" }}
+{{- end }}
+---
+{{ $obj | toYaml }}
+{{- end }}
+{{- end }}
+{{- end }}

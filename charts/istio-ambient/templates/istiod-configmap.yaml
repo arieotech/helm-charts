@@ -1,0 +1,57 @@
+## Mesh configuration. istiod reads ConfigMap "istio" by name.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: istio
+  namespace: {{ .Release.Namespace }}
+  labels:
+    istio.io/rev: default
+    operator.istio.io/component: Pilot
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 4 }}
+data:
+  meshNetworks: |-
+    networks: {}
+  mesh: |-
+    {{- include "istio-ambient.meshConfig" . | nindent 4 }}
+---
+## Proxy templates. istiod renders waypoint proxies (and sidecars, if the injection
+## webhook is on) from these. The files under files/injection/ are upstream's, unchanged
+## (Istio 1.32.2, manifests/charts/istio-control/istio-discovery/files/).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: istio-sidecar-injector
+  namespace: {{ .Release.Namespace }}
+  labels:
+    istio.io/rev: default
+    operator.istio.io/component: Pilot
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 4 }}
+data:
+  values: |-
+    {{- include "istio-ambient.injectorValues" . | nindent 4 }}
+  config: |-
+    defaultTemplates: [sidecar]
+    policy: enabled
+    alwaysInjectSelector:
+      []
+    neverInjectSelector:
+      []
+    injectedAnnotations:
+    template: {{ `{{ Template_Version_And_Istio_Version_Mismatched_Check_Installation }}` | quote }}
+    templates:
+      sidecar: |
+{{ .Files.Get "files/injection/injection-template.yaml" | trim | indent 8 }}
+      gateway: |
+{{ .Files.Get "files/injection/gateway-injection-template.yaml" | trim | indent 8 }}
+      grpc-simple: |
+{{ .Files.Get "files/injection/grpc-simple.yaml" | trim | indent 8 }}
+      grpc-agent: |
+{{ .Files.Get "files/injection/grpc-agent.yaml" | trim | indent 8 }}
+      waypoint: |
+{{ .Files.Get "files/injection/waypoint.yaml" | trim | indent 8 }}
+      kube-gateway: |
+{{ .Files.Get "files/injection/kube-gateway.yaml" | trim | indent 8 }}
+      agentgateway: |
+{{ .Files.Get "files/injection/agentgateway.yaml" | trim | indent 8 }}
+      agentgateway-waypoint: |
+{{ .Files.Get "files/injection/agentgateway-waypoint.yaml" | trim | indent 8 }}

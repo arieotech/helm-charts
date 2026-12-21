@@ -1,0 +1,135 @@
+{{- if .Values.networkPolicy.enabled }}
+## istiod. Ingress ports follow upstream's istiod NetworkPolicy. Egress is narrowed from
+## upstream's allow-all to DNS + Kubernetes API + HTTPS (JWKS).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: istiod
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: istiod
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: istiod
+      istio: pilot
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    ## Admission webhooks, called by the kube-apiserver (no selectable pod identity).
+    - ports:
+        - port: 15017
+          protocol: TCP
+    ## xDS and CA from every mesh workload, ztunnel and waypoint, in any namespace.
+    ## 8080 is the readiness probe; 15014 is Prometheus metrics.
+    - ports:
+        - port: 15010
+          protocol: TCP
+        - port: 15011
+          protocol: TCP
+        - port: 15012
+          protocol: TCP
+        - port: 8080
+          protocol: TCP
+        - port: 15014
+          protocol: TCP
+    {{- with .Values.networkPolicy.istiod.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    {{- include "istio-ambient.apiServerEgress" . | nindent 4 }}
+    {{- if .Values.networkPolicy.kubeApiServerCIDR }}
+    ## JWKS fetches for RequestAuthentication go to user-defined HTTPS endpoints.
+    - ports:
+        - port: 443
+          protocol: TCP
+    {{- end }}
+    {{- with .Values.networkPolicy.istiod.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+---
+## ztunnel. Ingress ports follow upstream's ztunnel NetworkPolicy. Egress stays open, as
+## upstream's does: ztunnel forwards DNS and HBONE on behalf of pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ztunnel
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: ztunnel
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "ztunnel") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: ztunnel
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - port: 15021  # readiness
+          protocol: TCP
+        - port: 15020  # metrics
+          protocol: TCP
+        - port: 15000  # admin
+          protocol: TCP
+        - port: 15008  # HBONE
+          protocol: TCP
+        - port: 15001  # outbound capture
+          protocol: TCP
+        - port: 15006  # inbound plaintext capture
+          protocol: TCP
+        - port: 15053  # DNS capture
+          protocol: TCP
+        - port: 15053
+          protocol: UDP
+    {{- with .Values.networkPolicy.ztunnel.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  egress:
+    - {}
+---
+## istio-cni. Ingress ports follow upstream's istio-cni NetworkPolicy. Egress is narrowed
+## from upstream's allow-all to DNS + Kubernetes API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: istio-cni
+  namespace: {{ .Release.Namespace }}
+  labels:
+    k8s-app: istio-cni-node
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: istio-cni-node
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - port: 15014  # metrics
+          protocol: TCP
+        - port: 8000   # readiness
+          protocol: TCP
+    {{- with .Values.networkPolicy.cni.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    {{- include "istio-ambient.apiServerEgress" . | nindent 4 }}
+    {{- with .Values.networkPolicy.cni.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

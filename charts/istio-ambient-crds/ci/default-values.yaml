@@ -1,0 +1,7 @@
+## CI install profile for istio-ambient-crds.
+## ct runs `helm uninstall` after the test. With keepCRDs: true (the default) the CRDs
+## would outlive the test and leak into the shared CI cluster, so turn the keep policy
+## off for the test run only.
+keepCRDs: false
+commonLabels:
+  ci.arieotech.com/profile: default

@@ -1,0 +1,23 @@
+## Arieotech Istio Ambient CRDs chart: values
+## This chart installs the Istio API CRDs only. It deploys no workloads.
+## Install it before the istio-ambient chart (or at ArgoCD sync-wave -1).
+
+## Stamp helm.sh/resource-policy: keep on every CRD so `helm uninstall` does not delete
+## the CRDs. Deleting an Istio CRD deletes every resource of that kind in the cluster
+## (all AuthorizationPolicies, PeerAuthentications, ...), which can open up or cut off
+## mesh traffic at once. Set false only on ephemeral clusters (CI).
+keepCRDs: true
+
+## CRDs to skip, by full name. Useful when another tool already owns a CRD.
+## Example: ["envoyfilters.networking.istio.io"]
+excludedCRDs: []
+
+## Extra labels applied to all CRD resources.
+commonLabels: {}
+  # team: platform
+
+## Extra annotations applied to all CRD resources.
+## Tip for ArgoCD: argocd.argoproj.io/sync-wave: "-1" so the CRDs apply before the
+## istio-ambient chart in the same sync.
+commonAnnotations: {}
+  # argocd.argoproj.io/sync-wave: "-1"

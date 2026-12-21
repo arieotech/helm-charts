@@ -1,0 +1,15 @@
+{{- if .Values.soc2.mtls.mode }}
+## Mesh-wide mTLS mode (SOC2). A PeerAuthentication named "default" in the mesh root
+## namespace (the install namespace) applies to every workload in the mesh. Override per
+## namespace or workload with your own PeerAuthentication.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 4 }}
+spec:
+  mtls:
+    mode: {{ .Values.soc2.mtls.mode }}
+{{- end }}

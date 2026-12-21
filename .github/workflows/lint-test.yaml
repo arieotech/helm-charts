@@ -101,4 +101,8 @@ jobs:
         ## its templates are rendered by the security-scan workflow. karpenter-crds is
         ## NOT excluded: it installs cleanly (CRDs only, no AWS, keepCRDs: false in its
         ## ci values so uninstall cleans up).
-        run: ct install --config .ct/ct.yaml --excluded-charts arieotech-lib,keda-crds,karpenter
+        ##
+        ## istio-ambient-crds is excluded for the same reason as keda-crds: bootstrap.sh
+        ## pre-applies its CRDs so the istio-ambient chart (istiod, PeerAuthentication)
+        ## can install-test. It is still linted.
+        run: ct install --config .ct/ct.yaml --excluded-charts arieotech-lib,keda-crds,karpenter,istio-ambient-crds

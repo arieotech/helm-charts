@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Istio Ambient CRDs",
+  "description": "Arieotech istio-ambient-crds chart values schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "keepCRDs": {
+      "type": "boolean",
+      "description": "Stamp helm.sh/resource-policy: keep on each CRD so `helm uninstall` does not delete the CRDs or the Istio resources they back. Set false only on ephemeral clusters."
+    },
+    "excludedCRDs": {
+      "type": "array",
+      "description": "Full CRD names to skip, e.g. envoyfilters.networking.istio.io.",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9.-]+\\.istio\\.io$"
+      },
+      "uniqueItems": true
+    },
+    "commonLabels": {
+      "type": "object",
+      "description": "Extra labels applied to all CRD resources.",
+      "additionalProperties": { "type": "string" }
+    },
+    "commonAnnotations": {
+      "type": "object",
+      "description": "Extra annotations applied to all CRD resources.",
+      "additionalProperties": { "type": "string" }
+    }
+  }
+}

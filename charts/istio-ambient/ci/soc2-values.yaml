@@ -1,0 +1,47 @@
+## CI SOC2 profile: digest-pinned images, JSON audit logs, STRICT mTLS, metrics with
+## ServiceMonitor/PodMonitor and PrometheusRule, DPDP data-residency annotation.
+istiod:
+  image:
+    digest: "sha256:7cb5829019fb2deca57842492375d535e8b1167a2885e9de56c63b061f7d1e5c"
+  autoscaling:
+    enabled: false
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+ztunnel:
+  image:
+    digest: "sha256:11bcd50b992c7ef3b446d356b8b0b39259cd7e3c046e21eb3a63f204e2d6c538"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+cni:
+  image:
+    digest: "sha256:b0bd3cd19a21eddb8c776d7a7f79d00eec00c71a78e4b996d7f6147f4e01e419"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+soc2:
+  auditLogging:
+    enabled: true
+  mtls:
+    mode: STRICT
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+  prometheusRule:
+    enabled: true
+dpdp:
+  dataResidency:
+    enabled: true
+    region: ap-south-1

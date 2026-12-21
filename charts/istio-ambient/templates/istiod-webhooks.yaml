@@ -1,0 +1,112 @@
+## Config validation. Copied from upstream: the rev.validation webhook (istiod chart)
+## checks resources labeled istio.io/rev=default; istiod-default-validator (base chart)
+## checks everything else. Both start with failurePolicy Ignore; istiod switches them to
+## Fail and patches in the caBundle once its webhook server is ready.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: istio-validator-{{ .Release.Namespace }}
+  labels:
+    app: istiod
+    istio: istiod
+    istio.io/rev: default
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 4 }}
+webhooks:
+  - name: rev.validation.istio.io
+    clientConfig:
+      service:
+        name: istiod
+        namespace: {{ .Release.Namespace }}
+        path: /validate
+    rules:
+      - operations: [CREATE, UPDATE]
+        apiGroups: [security.istio.io, networking.istio.io, telemetry.istio.io, extensions.istio.io]
+        apiVersions: ["*"]
+        resources: ["*"]
+    failurePolicy: Ignore
+    sideEffects: None
+    admissionReviewVersions: ["v1"]
+    objectSelector:
+      matchExpressions:
+        - key: istio.io/rev
+          operator: In
+          values:
+            - default
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: istiod-default-validator
+  labels:
+    app: istiod
+    istio: istiod
+    istio.io/rev: default
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 4 }}
+webhooks:
+  - name: validation.istio.io
+    clientConfig:
+      service:
+        name: istiod
+        namespace: {{ .Release.Namespace }}
+        path: /validate
+    rules:
+      - operations: [CREATE, UPDATE]
+        apiGroups: [security.istio.io, networking.istio.io, telemetry.istio.io, extensions.istio.io]
+        apiVersions: ["*"]
+        resources: ["*"]
+    failurePolicy: Ignore
+    sideEffects: None
+    admissionReviewVersions: ["v1"]
+{{- if .Values.sidecarInjector.webhook.enabled }}
+---
+## Sidecar injection webhook (off by default; ambient mode does not use it). Copied
+## from upstream. Matches only namespaces/pods that opt in with istio-injection=enabled,
+## istio.io/rev=default or sidecar.istio.io/inject=true.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: istio-sidecar-injector
+  labels:
+    app: sidecar-injector
+    istio.io/rev: default
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 4 }}
+webhooks:
+{{- $hook := dict "ns" .Release.Namespace }}
+{{- range $w := list
+  (dict "name" "rev.namespace.sidecar-injector.istio.io"
+        "nsSel" (list (dict "key" "istio.io/rev" "operator" "In" "values" (list "default")) (dict "key" "istio-injection" "operator" "DoesNotExist"))
+        "objSel" (list (dict "key" "sidecar.istio.io/inject" "operator" "NotIn" "values" (list "false"))))
+  (dict "name" "rev.object.sidecar-injector.istio.io"
+        "nsSel" (list (dict "key" "istio.io/rev" "operator" "DoesNotExist") (dict "key" "istio-injection" "operator" "DoesNotExist"))
+        "objSel" (list (dict "key" "sidecar.istio.io/inject" "operator" "NotIn" "values" (list "false")) (dict "key" "istio.io/rev" "operator" "In" "values" (list "default"))))
+  (dict "name" "namespace.sidecar-injector.istio.io"
+        "nsSel" (list (dict "key" "istio-injection" "operator" "In" "values" (list "enabled")))
+        "objSel" (list (dict "key" "sidecar.istio.io/inject" "operator" "NotIn" "values" (list "false"))))
+  (dict "name" "object.sidecar-injector.istio.io"
+        "nsSel" (list (dict "key" "istio-injection" "operator" "DoesNotExist") (dict "key" "istio.io/rev" "operator" "DoesNotExist"))
+        "objSel" (list (dict "key" "sidecar.istio.io/inject" "operator" "In" "values" (list "true")) (dict "key" "istio.io/rev" "operator" "DoesNotExist")))
+}}
+  - name: {{ $w.name }}
+    clientConfig:
+      service:
+        name: istiod
+        namespace: {{ $hook.ns }}
+        path: /inject
+        port: 443
+    sideEffects: None
+    rules:
+      - operations: [CREATE]
+        apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["pods"]
+    failurePolicy: Fail
+    reinvocationPolicy: Never
+    admissionReviewVersions: ["v1"]
+    namespaceSelector:
+      matchExpressions:
+        {{- toYaml $w.nsSel | nindent 8 }}
+    objectSelector:
+      matchExpressions:
+        {{- toYaml $w.objSel | nindent 8 }}
+{{- end }}
+{{- end }}

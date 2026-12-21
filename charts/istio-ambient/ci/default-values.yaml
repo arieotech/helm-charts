@@ -1,0 +1,26 @@
+## CI install profile: production defaults, sized for a 3-node kind cluster.
+## kind has no metrics-server, so the HPA cannot scale. Use fixed replicas instead.
+istiod:
+  autoscaling:
+    enabled: false
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+ztunnel:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+cni:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
