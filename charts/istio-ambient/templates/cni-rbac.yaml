@@ -1,0 +1,92 @@
+## istio-cni RBAC. Rules copied unchanged from the upstream istio-cni chart (Istio 1.32.2).
+## The istio-cni-ambient role's resourceNames pins the DaemonSet name istio-cni-node.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: istio-cni
+  labels:
+    k8s-app: istio-cni-node
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: ["pods","nodes","namespaces"]
+  verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: istio-cni-repair-role
+  labels:
+    k8s-app: istio-cni-node
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["watch", "get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: istio-cni-ambient
+  labels:
+    k8s-app: istio-cni-node
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 4 }}
+rules:
+- apiGroups: [""]
+  resources: ["pods/status"]
+  verbs: ["patch", "update"]
+- apiGroups: ["apps"]
+  resources: ["daemonsets"]
+  resourceNames: ["istio-cni-node"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: istio-cni
+  labels:
+    k8s-app: istio-cni-node
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: istio-cni
+subjects:
+  - kind: ServiceAccount
+    name: istio-cni
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: istio-cni-repair-rolebinding
+  labels:
+    k8s-app: istio-cni-node
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: istio-cni-repair-role
+subjects:
+  - kind: ServiceAccount
+    name: istio-cni
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: istio-cni-ambient
+  labels:
+    k8s-app: istio-cni-node
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istio-cni") | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: istio-cni-ambient
+subjects:
+  - kind: ServiceAccount
+    name: istio-cni
+    namespace: {{ .Release.Namespace }}

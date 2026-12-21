@@ -1,0 +1,24 @@
+{{- if .Values.istiod.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: istiod
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: istiod
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: istiod
+  minReplicas: {{ .Values.istiod.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.istiod.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.istiod.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}

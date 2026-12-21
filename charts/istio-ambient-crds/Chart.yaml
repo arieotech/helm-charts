@@ -1,0 +1,71 @@
+apiVersion: v2
+name: istio-ambient-crds
+description: >
+  CRD-only companion chart for the Arieotech istio-ambient chart. Installs the 15 Istio
+  API CRDs (networking, security, telemetry and extensions.istio.io) for Istio 1.32.2 as
+  Helm-managed resources, so they can be versioned, upgraded and rolled back on their own,
+  separate from the control plane and data plane. helm.sh/resource-policy: keep by default
+  so `helm uninstall` never deletes live AuthorizationPolicies, PeerAuthentications or
+  VirtualServices. Safe for GitOps/ArgoCD (install at sync-wave -1).
+type: application
+version: 0.1.0
+appVersion: "1.32.2"
+keywords:
+  - istio
+  - ambient
+  - crds
+  - service-mesh
+  - gitops
+  - argocd
+home: https://istio.io/latest/docs/ambient/
+sources:
+  - https://github.com/arieotech/helm-charts/tree/main/charts/istio-ambient-crds
+  - https://github.com/istio/istio/tree/1.32.2/manifests/charts/base
+icon: https://raw.githubusercontent.com/istio/istio/master/logo/istio-bluelogo-whitebackground-unframed.svg
+maintainers:
+  - name: Arieotech
+    email: helm@arieotech.com
+    url: https://arieotech.com
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/prerelease: "false"
+  artifacthub.io/operator: "false"
+  artifacthub.io/crds: |
+    - kind: AuthorizationPolicy
+      version: v1
+      name: authorizationpolicies.security.istio.io
+      displayName: AuthorizationPolicy
+      description: L4/L7 access control enforced by ztunnel and waypoints.
+    - kind: PeerAuthentication
+      version: v1
+      name: peerauthentications.security.istio.io
+      displayName: PeerAuthentication
+      description: Mutual TLS mode for mesh workloads.
+    - kind: RequestAuthentication
+      version: v1
+      name: requestauthentications.security.istio.io
+      displayName: RequestAuthentication
+      description: JWT validation rules.
+    - kind: Telemetry
+      version: v1
+      name: telemetries.telemetry.istio.io
+      displayName: Telemetry
+      description: Metrics, access logging and tracing configuration.
+    - kind: ServiceEntry
+      version: v1
+      name: serviceentries.networking.istio.io
+      displayName: ServiceEntry
+      description: Adds external services to the mesh registry.
+  artifacthub.io/changes: |
+    - kind: added
+      description: >
+        Initial release. Istio 1.32.2 CRDs copied unchanged from istio/istio
+        manifests/charts/base/files/crd-all.gen.yaml; only metadata labels and annotations are
+        templated.
+  artifacthub.io/recommendations: |
+    - url: https://artifacthub.io/packages/helm/arieotech/istio-ambient
+  artifacthub.io/links: |
+    - name: Istio ambient control and data plane chart
+      url: https://github.com/arieotech/helm-charts/tree/main/charts/istio-ambient
+    - name: Istio CRD reference
+      url: https://istio.io/latest/docs/reference/config/

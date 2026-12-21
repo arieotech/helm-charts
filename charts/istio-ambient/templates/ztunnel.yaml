@@ -1,0 +1,195 @@
+## ztunnel: per-node L4 proxy (mTLS/HBONE, L4 authorization, telemetry).
+## Args, env, capabilities and volumes follow the upstream ztunnel chart (Istio 1.32.2).
+## ztunnel runs as root with NET_ADMIN, SYS_ADMIN and NET_RAW so it can open sockets
+## inside each ambient pod's network namespace. This is why the install namespace needs
+## the "privileged" Pod Security level. Arieotech additions: memory limit, no Kubernetes
+## API token (ztunnel talks only to istiod), JSON logs when soc2.auditLogging.enabled.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ztunnel
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: ztunnel
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "ztunnel") | nindent 4 }}
+automountServiceAccountToken: false
+{{- include "istio-ambient.imagePullSecrets" . }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ztunnel
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: ztunnel
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "ztunnel") | nindent 4 }}
+spec:
+  updateStrategy:
+    rollingUpdate:
+      ## Start the new ztunnel before stopping the old one so the node keeps a proxy.
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app: ztunnel
+  template:
+    metadata:
+      labels:
+        app: ztunnel
+        sidecar.istio.io/inject: "false"
+        istio.io/dataplane-mode: none
+        {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "ztunnel") | nindent 8 }}
+        {{- with .Values.ztunnel.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        sidecar.istio.io/inject: "false"
+        {{- if .Values.metrics.enabled }}
+        prometheus.io/port: "15020"
+        prometheus.io/scrape: "true"
+        {{- end }}
+        {{- include "istio-ambient.dpdpAnnotations" . | nindent 8 }}
+        {{- with .Values.ztunnel.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: ztunnel
+      automountServiceAccountToken: false
+      {{- include "istio-ambient.imagePullSecrets" . | nindent 6 }}
+      priorityClassName: {{ .Values.ztunnel.priorityClassName | quote }}
+      terminationGracePeriodSeconds: {{ .Values.ztunnel.terminationGracePeriodSeconds }}
+      {{- with .Values.ztunnel.seccompProfile }}
+      securityContext:
+        seccompProfile:
+          {{- toYaml . | nindent 10 }}
+      {{- end }}
+      {{- with .Values.ztunnel.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.ztunnel.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: istio-proxy
+          image: {{ include "istio-ambient.image" .Values.ztunnel.image | quote }}
+          imagePullPolicy: {{ .Values.ztunnel.image.pullPolicy }}
+          ports:
+            - containerPort: 15020
+              name: ztunnel-stats
+              protocol: TCP
+            - containerPort: 15021
+              name: health
+              protocol: TCP
+          resources:
+            {{- toYaml .Values.ztunnel.resources | nindent 12 }}
+          securityContext:
+            ## CAP_SYS_ADMIN forces allowPrivilegeEscalation to true in practice
+            ## (kubernetes/kubernetes#119568), so upstream sets it explicitly.
+            allowPrivilegeEscalation: true
+            privileged: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_ADMIN  # TPROXY and setsockopt
+                - SYS_ADMIN  # setns into pod network namespaces
+                - NET_RAW    # RAW/PACKET sockets, TPROXY
+            readOnlyRootFilesystem: true
+            runAsGroup: 1337
+            runAsNonRoot: false
+            runAsUser: 0
+          readinessProbe:
+            {{- toYaml .Values.ztunnel.readinessProbe | nindent 12 }}
+          args:
+            - proxy
+            - ztunnel
+          env:
+            - name: CA_ADDRESS
+              value: {{ include "istio-ambient.istiodAddress" . }}
+            - name: XDS_ADDRESS
+              value: {{ include "istio-ambient.istiodAddress" . }}
+            - name: RUST_LOG
+              value: {{ .Values.ztunnel.logLevel | quote }}
+            {{- if .Values.soc2.auditLogging.enabled }}
+            - name: LOG_FORMAT
+              value: json
+            {{- end }}
+            - name: RUST_BACKTRACE
+              value: "1"
+            - name: ISTIO_META_CLUSTER_ID
+              value: {{ .Values.global.clusterId | quote }}
+            {{- with .Values.global.network }}
+            - name: NETWORK
+              value: {{ . | quote }}
+            {{- end }}
+            - name: INPOD_ENABLED
+              value: "true"
+            - name: TERMINATION_GRACE_PERIOD_SECONDS
+              value: {{ .Values.ztunnel.terminationGracePeriodSeconds | quote }}
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: INSTANCE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: SERVICE_ACCOUNT
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.serviceAccountName
+            - name: ISTIO_META_ENABLE_HBONE
+              value: "true"
+            - name: ZTUNNEL_CPU_LIMIT
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.cpu
+                  divisor: "1"
+            - name: ZTUNNEL_RESOURCE_CPU_REQUEST
+              valueFrom:
+                resourceFieldRef:
+                  resource: requests.cpu
+                  divisor: "1"
+            {{- range $k, $v := .Values.ztunnel.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          volumeMounts:
+            - mountPath: /var/run/secrets/istio
+              name: istiod-ca-cert
+            - mountPath: /var/run/secrets/tokens
+              name: istio-token
+            - mountPath: /var/run/ztunnel
+              name: cni-ztunnel-sock-dir
+            - mountPath: /tmp
+              name: tmp
+      volumes:
+        - name: istio-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: istio-token
+                  expirationSeconds: 43200
+                  audience: istio-ca
+        - name: istiod-ca-cert
+          configMap:
+            name: istio-ca-root-cert
+        ## Unix socket shared with istio-cni on the same node.
+        - name: cni-ztunnel-sock-dir
+          hostPath:
+            path: /var/run/ztunnel
+            type: DirectoryOrCreate
+        ## pprof needs a writable /tmp; the root filesystem is read-only.
+        - name: tmp
+          emptyDir: {}

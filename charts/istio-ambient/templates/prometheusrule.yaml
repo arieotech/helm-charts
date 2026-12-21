@@ -1,0 +1,92 @@
+{{- if and .Values.metrics.enabled .Values.metrics.prometheusRule.enabled }}
+{{- $ns := .Release.Namespace }}
+## Alert rules for the ambient control and data plane. Metric names checked against the
+## Istio 1.32.2 source (pilot/pkg/xds, pilot/pkg/model, security/pkg/server/ca). The up{}
+## rules assume the ServiceMonitor/PodMonitor from this chart (or equivalent labels).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: istio-ambient
+  namespace: {{ default .Release.Namespace .Values.metrics.prometheusRule.namespace }}
+  labels:
+    {{- include "istio-ambient.labels" . | nindent 4 }}
+    app.kubernetes.io/name: istio-ambient
+    {{- with .Values.metrics.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: istio-ambient.control-plane
+      rules:
+        - alert: IstiodDown
+          expr: absent(up{namespace="{{ $ns }}", service="istiod"} == 1)
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: No istiod replica is up
+            description: No istiod replica in {{ $ns }} has been scrapeable for 5 minutes. New workloads cannot get certificates or configuration.
+        - alert: IstiodXdsPushErrors
+          expr: sum(rate(pilot_xds_pushes{namespace="{{ $ns }}", type=~".*_senderr"}[5m])) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: istiod is failing to send xDS updates
+            description: istiod has been failing to push config to proxies for 10 minutes (pilot_xds_pushes type *_senderr).
+        - alert: IstioConfigRejected
+          expr: sum(increase(pilot_total_rejected_configs{namespace="{{ $ns }}"}[10m])) > 0
+          for: 0m
+          labels:
+            severity: warning
+          annotations:
+            summary: istiod rejected Istio configuration
+            description: istiod rejected one or more Istio resources in the last 10 minutes. Run `istioctl analyze -A`.
+        - alert: IstioProxyConvergenceSlow
+          expr: histogram_quantile(0.99, sum(rate(pilot_proxy_convergence_time_bucket{namespace="{{ $ns }}"}[5m])) by (le)) > 10
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Config takes more than 10s to reach proxies
+            description: p99 proxy convergence time has been above 10 seconds for 15 minutes. Consider more istiod replicas.
+        - alert: IstioCSRSignErrors
+          expr: sum(rate(citadel_server_csr_sign_err_count{namespace="{{ $ns }}"}[5m])) > 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: istiod fails to sign workload certificates
+            description: The istiod CA has been failing to sign certificate requests for 5 minutes. Workloads will lose mTLS identity when their certificates expire.
+        - alert: IstioRootCertExpiringSoon
+          expr: min(citadel_server_root_cert_expiry_seconds{namespace="{{ $ns }}"}) < 30 * 24 * 3600
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: Mesh root certificate expires in less than 30 days
+            description: Rotate the mesh root CA before it expires, or all mTLS in the mesh fails.
+    - name: istio-ambient.data-plane
+      rules:
+        - alert: ZtunnelDown
+          expr: up{namespace="{{ $ns }}", pod=~"ztunnel-.*"} == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: ztunnel is down on a node
+            description: {{ `ztunnel pod {{ $labels.pod }} has been down for 5 minutes. Ambient workloads on that node cannot send or receive mesh traffic.` }}
+        - alert: IstioCNIDown
+          expr: up{namespace="{{ $ns }}", pod=~"istio-cni-node-.*"} == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: istio-cni agent is down on a node
+            description: {{ `istio-cni pod {{ $labels.pod }} has been down for 5 minutes. New ambient pods on that node will not be enrolled in the mesh.` }}
+    {{- with .Values.metrics.prometheusRule.additionalRules }}
+    - name: istio-ambient.additional
+      rules:
+        {{- toYaml . | nindent 8 }}
+    {{- end }}
+{{- end }}

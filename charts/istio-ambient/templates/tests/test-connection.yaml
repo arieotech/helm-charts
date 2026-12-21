@@ -1,0 +1,50 @@
+{{- if .Values.metrics.enabled }}
+## Helm test 1: istiod answers on its Service (monitoring port 15014).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: istio-ambient-test-connection
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "test") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: test-istiod
+      image: curlimages/curl:8.7.1
+      imagePullPolicy: IfNotPresent
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          memory: 64Mi
+      command:
+        - sh
+        - -c
+        - |
+          url="http://istiod.{{ .Release.Namespace }}.svc.{{ .Values.global.clusterDomain }}:15014/metrics"
+          i=0
+          until curl -sf --max-time 10 -o /dev/null "$url"; do
+            i=$((i+1))
+            if [ $i -ge 6 ]; then echo "FAIL: istiod monitoring endpoint did not respond after ~110s"; exit 1; fi
+            echo "attempt $i failed, retrying in 10s..."
+            sleep 10
+          done
+          echo "istiod monitoring endpoint OK."
+{{- end }}

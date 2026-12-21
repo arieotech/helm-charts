@@ -1,0 +1,45 @@
+Istio Ambient Mesh {{ .Chart.AppVersion }} is installed in namespace {{ .Release.Namespace }}.
+  istiod:      Deployment istiod ({{ if .Values.istiod.autoscaling.enabled }}HPA {{ .Values.istiod.autoscaling.minReplicas }}-{{ .Values.istiod.autoscaling.maxReplicas }}{{ else }}{{ .Values.istiod.replicaCount }}{{ end }} replicas)
+  ztunnel:     DaemonSet ztunnel
+  istio-cni:   DaemonSet istio-cni-node
+
+1. Check that the control and data plane are ready:
+
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/istiod
+  kubectl -n {{ .Release.Namespace }} rollout status ds/ztunnel
+  kubectl -n {{ .Release.Namespace }} rollout status ds/istio-cni-node
+
+2. Add a namespace to the mesh (no restarts, nothing injected into your pods):
+
+  kubectl label namespace <your-namespace> istio.io/dataplane-mode=ambient
+
+{{- if .Values.soc2.mtls.mode }}
+
+   Mesh-wide mTLS is {{ .Values.soc2.mtls.mode }} (PeerAuthentication "default" in {{ .Release.Namespace }}).
+{{- if eq .Values.soc2.mtls.mode "STRICT" }}
+   Ambient workloads now reject plaintext from clients outside the mesh. Use
+   soc2.mtls.mode=PERMISSIVE while you migrate.
+{{- end }}
+{{- end }}
+
+3. If you run NetworkPolicies in application namespaces, allow port 15008 (HBONE)
+   between ambient pods, or mesh traffic will be dropped.
+
+{{- if not (.Capabilities.APIVersions.Has "security.istio.io/v1") }}
+
+WARNING: the Istio CRDs were not found. Install the istio-ambient-crds chart:
+  helm install istio-ambient-crds arieotech/istio-ambient-crds -n {{ .Release.Namespace }}
+{{- end }}
+{{- if not (.Capabilities.APIVersions.Has "gateway.networking.k8s.io/v1") }}
+
+NOTE: the Kubernetes Gateway API CRDs were not found. Waypoints (L7 policy and routing)
+need them. See the chart README, Prerequisites.
+{{- end }}
+
+Pod Security: ztunnel and istio-cni need the "privileged" level. If pods are missing,
+check the namespace label:
+  kubectl label namespace {{ .Release.Namespace }} pod-security.kubernetes.io/enforce=privileged --overwrite
+
+Production checklist: pin image digests, set networkPolicy.kubeApiServerCIDR, enable
+metrics.serviceMonitor and metrics.prometheusRule, and plan root CA rotation
+(plug-in CA: Secret "cacerts"). Details: the chart README.

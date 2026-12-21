@@ -16,6 +16,8 @@ kubectl apply --server-side -f \
   https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/main/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml
 kubectl apply --server-side -f \
   https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/main/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml
+kubectl apply --server-side -f \
+  https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/main/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml
 
 echo "==> Deploying PostgreSQL for Keycloak CI testing (namespace: keycloak-ci-db)"
 kubectl create namespace keycloak-ci-db --dry-run=client -o yaml | kubectl apply -f -
@@ -93,6 +95,26 @@ for attempt in $(seq 1 12); do
   fi
   if [ "$attempt" -eq 12 ]; then
     echo "KEDA CRDs did not reach Established within 120s" >&2
+    exit 1
+  fi
+  sleep 5
+done
+
+echo "==> Pre-applying Istio CRDs (required by istio-ambient chart CI)"
+# Same pattern as keda-crds above: istiod needs the Istio CRDs present, and the chart's
+# PeerAuthentication is an Istio CR. ct install excludes istio-ambient-crds (see
+# .github/workflows/lint-test.yaml) because its own `helm install` would conflict with
+# these already-applied, Helm-unowned CRDs.
+helm template istio-ambient-crds-preapply charts/istio-ambient-crds | kubectl apply --server-side -f -
+istio_crds=$(helm template istio-ambient-crds-preapply charts/istio-ambient-crds \
+  | awk '/^kind: CustomResourceDefinition/{crd=1} crd && /^  name:/{print "crd/"$2; crd=0}')
+for attempt in $(seq 1 12); do
+  # shellcheck disable=SC2086
+  if kubectl wait --for=condition=Established --timeout=10s $istio_crds; then
+    break
+  fi
+  if [ "$attempt" -eq 12 ]; then
+    echo "Istio CRDs did not reach Established within 120s" >&2
     exit 1
   fi
   sleep 5

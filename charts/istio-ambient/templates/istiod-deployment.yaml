@@ -1,0 +1,204 @@
+## istiod: control plane, xDS server and workload CA.
+## Container args, env, ports and volumes follow the upstream istiod chart's ambient
+## profile (Istio 1.32.2). Arieotech additions: pod securityContext with seccomp and a
+## fixed UID (restricted PSA), memory limit, anti-affinity, zone spread, priority class,
+## JSON logging when soc2.auditLogging.enabled.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: istiod
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: istiod
+    istio: pilot
+    istio.io/rev: default
+    operator.istio.io/component: Pilot
+    {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 4 }}
+spec:
+  {{- if not .Values.istiod.autoscaling.enabled }}
+  replicas: {{ .Values.istiod.replicaCount }}
+  {{- end }}
+  strategy:
+    rollingUpdate:
+      maxSurge: 100%
+      maxUnavailable: 25%
+  selector:
+    matchLabels:
+      istio: pilot
+  template:
+    metadata:
+      labels:
+        app: istiod
+        istio: pilot
+        istio.io/rev: default
+        sidecar.istio.io/inject: "false"
+        istio.io/dataplane-mode: none
+        operator.istio.io/component: Pilot
+        {{- include "istio-ambient.componentLabels" (dict "ctx" $ "component" "istiod") | nindent 8 }}
+        {{- with .Values.istiod.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        sidecar.istio.io/inject: "false"
+        {{- if .Values.metrics.enabled }}
+        prometheus.io/port: "15014"
+        prometheus.io/scrape: "true"
+        {{- end }}
+        checksum/mesh-config: {{ include "istio-ambient.meshConfig" . | sha256sum }}
+        {{- include "istio-ambient.dpdpAnnotations" . | nindent 8 }}
+        {{- with .Values.istiod.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: istiod
+      {{- include "istio-ambient.imagePullSecrets" . | nindent 6 }}
+      priorityClassName: {{ .Values.istiod.priorityClassName | quote }}
+      terminationGracePeriodSeconds: {{ .Values.istiod.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.istiod.podSecurityContext | nindent 8 }}
+      {{- with .Values.istiod.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.istiod.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.istiod.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.istiod.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: discovery
+          image: {{ include "istio-ambient.image" .Values.istiod.image | quote }}
+          imagePullPolicy: {{ .Values.istiod.image.pullPolicy }}
+          args:
+            - discovery
+            - --monitoringAddr=:15014
+            {{- if .Values.soc2.auditLogging.enabled }}
+            - --log_as_json
+            {{- end }}
+            - --log_output_level={{ .Values.istiod.logLevel }}
+            - --domain
+            - {{ .Values.global.clusterDomain }}
+            - --keepaliveMaxServerConnectionAge
+            - {{ .Values.istiod.keepaliveMaxServerConnectionAge | quote }}
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+              name: http-debug
+            - containerPort: 15010
+              protocol: TCP
+              name: grpc-xds
+            - containerPort: 15012
+              protocol: TCP
+              name: tls-xds
+            - containerPort: 15017
+              protocol: TCP
+              name: https-webhooks
+            - containerPort: 15014
+              protocol: TCP
+              name: http-monitoring
+          readinessProbe:
+            {{- toYaml .Values.istiod.readinessProbe | nindent 12 }}
+          env:
+            - name: REVISION
+              value: default
+            - name: PILOT_CERT_PROVIDER
+              value: istiod
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: metadata.namespace
+            - name: SERVICE_ACCOUNT
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: spec.serviceAccountName
+            - name: KUBECONFIG
+              value: /var/run/secrets/remote/config
+            ## ztunnel requests certificates on behalf of the pods on its node; istiod
+            ## trusts only this service account to do that.
+            - name: CA_TRUSTED_NODE_ACCOUNTS
+              value: "{{ .Release.Namespace }}/ztunnel"
+            - name: PILOT_ENABLE_AMBIENT
+              value: "true"
+            - name: PILOT_TRACE_SAMPLING
+              value: {{ .Values.istiod.traceSampling | quote }}
+            - name: PILOT_ENABLE_ANALYSIS
+              value: "false"
+            - name: CLUSTER_ID
+              value: {{ .Values.global.clusterId | quote }}
+            - name: GOMEMLIMIT
+              valueFrom:
+                resourceFieldRef:
+                  resource: limits.memory
+                  divisor: "1"
+            - name: PLATFORM
+              value: ""
+            {{- range $k, $v := .Values.istiod.env }}
+            - name: {{ $k }}
+              value: {{ $v | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.istiod.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.istiod.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: istio-token
+              mountPath: /var/run/secrets/tokens
+              readOnly: true
+            - name: local-certs
+              mountPath: /var/run/secrets/istio-dns
+            - name: cacerts
+              mountPath: /etc/cacerts
+              readOnly: true
+            - name: istio-kubeconfig
+              mountPath: /var/run/secrets/remote
+              readOnly: true
+            - name: istio-csr-dns-cert
+              mountPath: /var/run/secrets/istiod/tls
+              readOnly: true
+            - name: istio-csr-ca-configmap
+              mountPath: /var/run/secrets/istiod/ca
+              readOnly: true
+      volumes:
+        - name: local-certs
+          emptyDir:
+            medium: Memory
+        - name: istio-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: istio-ca
+                  expirationSeconds: 43200
+                  path: istio-token
+        ## Optional plug-in CA: create Secret "cacerts" to use your own root/intermediate
+        ## (https://istio.io/latest/docs/tasks/security/cert-management/plugin-ca-cert/).
+        - name: cacerts
+          secret:
+            secretName: cacerts
+            optional: true
+        - name: istio-kubeconfig
+          secret:
+            secretName: istio-kubeconfig
+            optional: true
+        - name: istio-csr-dns-cert
+          secret:
+            secretName: istiod-tls
+            optional: true
+        - name: istio-csr-ca-configmap
+          configMap:
+            name: istio-ca-root-cert
+            defaultMode: 420
+            optional: true

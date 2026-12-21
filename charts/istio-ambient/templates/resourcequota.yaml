@@ -1,0 +1,22 @@
+{{- if .Values.resourceQuota.enabled }}
+## GKE (and some other platforms) admit pods with priorityClassName
+## system-node-critical outside kube-system only if a ResourceQuota covers that priority
+## class. One quota covers both ztunnel and istio-cni (upstream ships one per chart).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: istio-ambient-node-critical
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "istio-ambient.labels" . | nindent 4 }}
+    app.kubernetes.io/name: istio-ambient
+spec:
+  hard:
+    pods: {{ .Values.resourceQuota.pods | quote }}
+  scopeSelector:
+    matchExpressions:
+      - operator: In
+        scopeName: PriorityClass
+        values:
+          - system-node-critical
+{{- end }}
