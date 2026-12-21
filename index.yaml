@@ -1,5 +1,150 @@
 apiVersion: v1
 entries:
+  istio-ambient:
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: added
+          description: >
+            Initial release. istiod, istio-cni and ztunnel for Istio 1.32.2 in one chart. RBAC,
+            container args, env, ports and the injector/waypoint templates follow the upstream
+            ambient profile; Arieotech adds NetworkPolicy, PDB, HPA, PSA-restricted istiod,
+            STRICT mTLS, JSON logging, waypoint Gateways, ServiceMonitor, PrometheusRule and a
+            full JSON Schema.
+      artifacthub.io/images: |
+        - name: pilot
+          image: docker.io/istio/pilot:1.32.2-distroless
+        - name: ztunnel
+          image: docker.io/istio/ztunnel:1.32.2-distroless
+        - name: install-cni
+          image: docker.io/istio/install-cni:1.32.2-distroless
+        - name: proxyv2
+          image: docker.io/istio/proxyv2:1.32.2-distroless
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Istio ambient mode documentation
+          url: https://istio.io/latest/docs/ambient/
+        - name: CRD companion chart
+          url: https://github.com/arieotech/helm-charts/tree/main/charts/istio-ambient-crds
+        - name: Ambient platform prerequisites (Cilium, GKE, k3s, ...)
+          url: https://istio.io/latest/docs/ambient/install/platform-prerequisites/
+      artifacthub.io/prerelease: "false"
+      artifacthub.io/recommendations: |
+        - url: https://artifacthub.io/packages/helm/arieotech/istio-ambient-crds
+        - url: https://artifacthub.io/packages/helm/arieotech/otel-collector
+    apiVersion: v2
+    appVersion: 1.32.2
+    created: "2026-12-21T12:25:16.665083356Z"
+    dependencies:
+    - name: arieotech-lib
+      repository: file://../arieotech-lib
+      version: 0.2.0
+    description: 'Production-grade Istio Ambient Mesh in one chart. Installs istiod,
+      istio-cni and ztunnel for Istio 1.32.2 with one `helm install`, where upstream
+      needs four charts installed in order. NetworkPolicy on by default for all three
+      components, restricted-PSA istiod, STRICT mesh-wide mTLS and JSON audit logging
+      (SOC2), optional waypoint Gateways, full JSON Schema validation, PodDisruptionBudget,
+      HPA, ServiceMonitor and PrometheusRule. Pair with the istio-ambient-crds chart. '
+    digest: ff512b20e3c9aad1eb99857f1819348b9a7cfdd3ef761a2d14bc1ab18147b333
+    home: https://istio.io/latest/docs/ambient/
+    icon: https://raw.githubusercontent.com/istio/istio/master/logo/istio-bluelogo-whitebackground-unframed.svg
+    keywords:
+    - istio
+    - ambient
+    - service-mesh
+    - ztunnel
+    - waypoint
+    - mtls
+    - zero-trust
+    - networking
+    kubeVersion: '>=1.30.0-0'
+    maintainers:
+    - email: helm@arieotech.com
+      name: Arieotech
+      url: https://arieotech.com
+    name: istio-ambient
+    sources:
+    - https://github.com/arieotech/helm-charts/tree/main/charts/istio-ambient
+    - https://github.com/istio/istio/tree/1.32.2/manifests/charts
+    type: application
+    urls:
+    - https://github.com/arieotech/helm-charts/releases/download/istio-ambient-0.1.0/istio-ambient-0.1.0.tgz
+    version: 0.1.0
+  istio-ambient-crds:
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: added
+          description: >
+            Initial release. Istio 1.32.2 CRDs copied unchanged from istio/istio
+            manifests/charts/base/files/crd-all.gen.yaml; only metadata labels and annotations are
+            templated.
+      artifacthub.io/crds: |
+        - kind: AuthorizationPolicy
+          version: v1
+          name: authorizationpolicies.security.istio.io
+          displayName: AuthorizationPolicy
+          description: L4/L7 access control enforced by ztunnel and waypoints.
+        - kind: PeerAuthentication
+          version: v1
+          name: peerauthentications.security.istio.io
+          displayName: PeerAuthentication
+          description: Mutual TLS mode for mesh workloads.
+        - kind: RequestAuthentication
+          version: v1
+          name: requestauthentications.security.istio.io
+          displayName: RequestAuthentication
+          description: JWT validation rules.
+        - kind: Telemetry
+          version: v1
+          name: telemetries.telemetry.istio.io
+          displayName: Telemetry
+          description: Metrics, access logging and tracing configuration.
+        - kind: ServiceEntry
+          version: v1
+          name: serviceentries.networking.istio.io
+          displayName: ServiceEntry
+          description: Adds external services to the mesh registry.
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: Istio ambient control and data plane chart
+          url: https://github.com/arieotech/helm-charts/tree/main/charts/istio-ambient
+        - name: Istio CRD reference
+          url: https://istio.io/latest/docs/reference/config/
+      artifacthub.io/operator: "false"
+      artifacthub.io/prerelease: "false"
+      artifacthub.io/recommendations: |
+        - url: https://artifacthub.io/packages/helm/arieotech/istio-ambient
+    apiVersion: v2
+    appVersion: 1.32.2
+    created: "2026-12-21T12:25:16.929838115Z"
+    description: 'CRD-only companion chart for the Arieotech istio-ambient chart.
+      Installs the 15 Istio API CRDs (networking, security, telemetry and extensions.istio.io)
+      for Istio 1.32.2 as Helm-managed resources, so they can be versioned, upgraded
+      and rolled back on their own, separate from the control plane and data plane.
+      helm.sh/resource-policy: keep by default so `helm uninstall` never deletes live
+      AuthorizationPolicies, PeerAuthentications or VirtualServices. Safe for GitOps/ArgoCD
+      (install at sync-wave -1). '
+    digest: 54ea19ef49a2804447914338e73e24f3d3dbfb7c8788a5c38c65fa49a03efdcd
+    home: https://istio.io/latest/docs/ambient/
+    icon: https://raw.githubusercontent.com/istio/istio/master/logo/istio-bluelogo-whitebackground-unframed.svg
+    keywords:
+    - istio
+    - ambient
+    - crds
+    - service-mesh
+    - gitops
+    - argocd
+    maintainers:
+    - email: helm@arieotech.com
+      name: Arieotech
+      url: https://arieotech.com
+    name: istio-ambient-crds
+    sources:
+    - https://github.com/arieotech/helm-charts/tree/main/charts/istio-ambient-crds
+    - https://github.com/istio/istio/tree/1.32.2/manifests/charts/base
+    type: application
+    urls:
+    - https://github.com/arieotech/helm-charts/releases/download/istio-ambient-crds-0.1.0/istio-ambient-crds-0.1.0.tgz
+    version: 0.1.0
   karpenter:
   - annotations:
       artifacthub.io/changes: |
@@ -1268,4 +1413,4 @@ entries:
     urls:
     - https://github.com/arieotech/helm-charts/releases/download/otel-collector-0.1.0/otel-collector-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-18T12:45:11.82487287Z"
+generated: "2026-12-21T12:25:18.647777634Z"
