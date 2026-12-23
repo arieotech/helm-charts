@@ -1,0 +1,4 @@
+## Minimal install for ct install: replication + Sentinel with the chart defaults.
+valkey:
+  persistence:
+    size: 1Gi

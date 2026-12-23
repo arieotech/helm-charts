@@ -1,0 +1,72 @@
+apiVersion: v2
+name: valkey
+description: >
+  Production-grade Valkey with Sentinel high availability on by default:
+  coordinated failover that keeps acknowledged writes, replication-aware
+  readiness for safe rolling updates, mandatory ACL auth with least-privilege
+  users, PSA restricted-mode, NetworkPolicy, JSON Schema, metrics and alerts.
+type: application
+version: 0.1.0
+appVersion: "9.2.2"
+kubeVersion: ">=1.30.0-0"
+keywords:
+  - valkey
+  - redis
+  - sentinel
+  - cache
+  - key-value
+  - high-availability
+home: https://valkey.io
+sources:
+  - https://github.com/arieotech/helm-charts/tree/main/charts/valkey
+  - https://github.com/valkey-io/valkey
+maintainers:
+  - name: Arieotech
+    email: helm@arieotech.com
+    url: https://arieotech.com
+dependencies:
+  - name: arieotech-lib
+    version: "0.2.0"
+    repository: "file://../arieotech-lib"
+annotations:
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/prerelease: "false"
+  artifacthub.io/images: |
+    - name: valkey
+      image: docker.io/valkey/valkey:9.2.2
+    - name: redis-exporter
+      image: docker.io/oliver006/redis_exporter:v1.100.0
+    - name: role-labeler
+      image: docker.io/curlimages/curl:8.24.0
+  artifacthub.io/changes: |
+    - kind: added
+      description: >
+        Initial release. Valkey 9.2.2 with replication and Sentinel on by default
+        (1 primary, 2 replicas, 3 Sentinels), or standalone.
+    - kind: added
+      description: >
+        Coordinated Sentinel failover in preStop (SENTINEL FAILOVER COORDINATED),
+        so a rolling update or drain of the primary does not drop acknowledged writes.
+    - kind: added
+      description: >
+        Startup asks Sentinel for the current primary and never starts writable on
+        its own; replicas report ready only once replication is up and the sync is done.
+    - kind: added
+      description: >
+        Mandatory ACL auth with separate least-privilege users for the application,
+        replication, Sentinel and the exporter; hashed passwords on disk.
+    - kind: added
+      description: >
+        Primary and replica-only Services that work with clients that do not speak
+        the Sentinel protocol, kept current by a small role-labeler sidecar.
+    - kind: added
+      description: >
+        PSA restricted, NetworkPolicy on by default, PDBs, optional TLS with
+        cert-manager, ServiceMonitor, PrometheusRule and helm tests.
+  artifacthub.io/links: |
+    - name: Valkey documentation
+      url: https://valkey.io/docs/
+    - name: Valkey Sentinel
+      url: https://valkey.io/topics/sentinel/
+    - name: Arieotech chart standards
+      url: https://github.com/arieotech/helm-charts/blob/main/docs/chart-standards.md

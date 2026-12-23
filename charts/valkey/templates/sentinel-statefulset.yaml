@@ -1,0 +1,103 @@
+{{- if include "valkey.replication" . }}
+{{- $s := .Values.sentinel -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "valkey.sentinelName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "sentinel") | nindent 4 }}
+  {{- with include "valkey.annotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ $s.replicas }}
+  serviceName: {{ include "valkey.sentinelHeadless" . }}
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "valkey.componentSelectorLabels" (list . "sentinel") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "valkey.componentLabels" (list . "sentinel") | nindent 8 }}
+        {{- include "arieotech.istioAmbientLabels" . | nindent 8 }}
+        {{- with $s.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- include "arieotech.istioExcludedPorts" . | nindent 8 }}
+        {{- with $s.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "valkey.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ $s.terminationGracePeriodSeconds }}
+      {{- include "valkey.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- toYaml $s.podSecurityContext | nindent 8 }}
+      {{- with $s.dnsConfig }}
+      dnsConfig:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "valkey.scheduling" (list . "sentinel" $s) | nindent 6 }}
+      containers:
+        - name: sentinel
+          image: {{ include "valkey.image" (list . .Values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["tini", "--", "sh", "/scripts/start-sentinel.sh"]
+          securityContext:
+            {{- toYaml $s.securityContext | nindent 12 }}
+          env:
+            {{- include "valkey.scriptEnv" . | nindent 12 }}
+            {{- include "valkey.passwordEnv" (list . "sentinelPassword" "VALKEY_SENTINEL_PASSWORD") | nindent 12 }}
+            {{- include "valkey.passwordEnv" (list . "sentinelNodePassword" "VALKEY_SENTINEL_NODE_PASSWORD") | nindent 12 }}
+          ports:
+            - name: sentinel
+              containerPort: {{ $s.port }}
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command: ["sh", "/scripts/probe-sentinel.sh"]
+            {{- toYaml $s.readinessProbe | nindent 12 }}
+          livenessProbe:
+            exec:
+              command: ["sh", "/scripts/probe-sentinel.sh"]
+            {{- toYaml $s.livenessProbe | nindent 12 }}
+          resources:
+            {{- toYaml $s.resources | nindent 12 }}
+          volumeMounts:
+            - name: sentinel-conf
+              mountPath: /sentinel-conf
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            {{- include "valkey.tlsVolumeMount" . | nindent 12 }}
+      volumes:
+        - name: sentinel-conf
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: config
+          configMap:
+            name: {{ include "valkey.fullname" . }}-config
+        - name: scripts
+          configMap:
+            name: {{ include "valkey.fullname" . }}-scripts
+            defaultMode: 0555
+        {{- include "valkey.tlsVolume" . | nindent 8 }}
+{{- end }}

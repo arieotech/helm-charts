@@ -1,0 +1,30 @@
+## SOC2 profile: digest-pinned images, TLS everywhere (private CA from cert-manager),
+## metrics, alerts, audit logging and a data-residency annotation.
+image:
+  digest: sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+roleLabeler:
+  image:
+    digest: sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
+metrics:
+  exporter:
+    image:
+      digest: sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9
+  serviceMonitor:
+    enabled: true
+  prometheusRule:
+    enabled: true
+tls:
+  enabled: true
+  certManager:
+    enabled: true
+    selfSigned: true
+valkey:
+  persistence:
+    size: 1Gi
+soc2:
+  auditLogging:
+    enabled: true
+dpdp:
+  dataResidency:
+    enabled: true
+    region: ap-south-1

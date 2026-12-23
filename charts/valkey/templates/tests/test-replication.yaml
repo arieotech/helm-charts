@@ -1,0 +1,18 @@
+{{- if include "valkey.replication" . }}
+{{- $script := `
+key="arieotech:helm-test:repl:$(date +%s)"
+echo "Write through the primary Service"
+[ "$(app_cli "$VALKEY_SERVICE" set "$key" replicated EX 120)" = "OK" ]
+echo "WAIT for at least one replica to acknowledge"
+acked=$(app_cli "$VALKEY_SERVICE" wait 1 5000)
+[ "$acked" -ge 1 ]
+echo "Read it back through the replica-only Service"
+[ "$(app_cli "$VALKEY_READ_SERVICE" role | head -n 1)" = "slave" ]
+[ "$(app_cli "$VALKEY_READ_SERVICE" get "$key")" = "replicated" ]
+echo "Replicas refuse writes"
+out=$(app_cli "$VALKEY_READ_SERVICE" set "$key" nope 2>&1 || true)
+case "$out" in *READONLY*) echo "refused: $out" ;; *) echo "expected READONLY, got: $out"; exit 1 ;; esac
+echo "OK"
+` -}}
+{{ include "valkey.testPod" (list . "replication" $script) }}
+{{- end }}

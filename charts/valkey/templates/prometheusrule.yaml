@@ -1,0 +1,95 @@
+{{- if and .Values.metrics.enabled .Values.metrics.prometheusRule.enabled }}
+{{- $pr := .Values.metrics.prometheusRule -}}
+{{- $sel := printf "namespace=\"%s\", service=\"%s-metrics\"" .Release.Namespace (include "valkey.fullname" .) -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "valkey.fullname" . }}
+  namespace: {{ default .Release.Namespace $pr.namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "metrics") | nindent 4 }}
+    {{- with $pr.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "valkey.fullname" . }}
+      rules:
+        - alert: ValkeyDown
+          expr: redis_up{ {{- $sel -}} } == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: Valkey pod {{ "{{ $labels.pod }}" }} is down
+            description: The exporter in {{ "{{ $labels.pod }}" }} cannot reach Valkey.
+        {{- if include "valkey.replication" . }}
+        - alert: ValkeyNoPrimary
+          expr: count(redis_instance_info{ {{- $sel }}, role="master"}) == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: No Valkey primary in {{ include "valkey.fullname" . }}
+            description: No pod reports the primary role; writes are failing.
+        - alert: ValkeyMultiplePrimaries
+          expr: count(redis_instance_info{ {{- $sel }}, role="master"}) > 1
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: More than one Valkey primary in {{ include "valkey.fullname" . }}
+            description: Split brain. Check Sentinel (SENTINEL get-master-addr-by-name) and the role labels.
+        - alert: ValkeyReplicationBroken
+          expr: redis_master_link_up{ {{- $sel -}} } == 0
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: Replica {{ "{{ $labels.pod }}" }} lost its link to the primary
+            description: master_link_status is down on {{ "{{ $labels.pod }}" }}.
+        - alert: ValkeyReplicaLagHigh
+          expr: max by (namespace, pod) (redis_connected_slave_lag_seconds{ {{- $sel -}} }) > {{ $pr.replicationLagSeconds }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: A replica of {{ "{{ $labels.pod }}" }} lags by more than {{ $pr.replicationLagSeconds }}s
+            description: With min-replicas-to-write, a lagging replica can make the primary refuse writes.
+        - alert: ValkeyTooFewReplicas
+          expr: max(redis_connected_slaves{ {{- $sel }} } * on (pod) group_left redis_instance_info{ {{- $sel }}, role="master"}) < {{ int .Values.valkey.config.minReplicasToWrite }}
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: The primary has fewer than {{ int .Values.valkey.config.minReplicasToWrite }} connected replicas
+            description: min-replicas-to-write is {{ int .Values.valkey.config.minReplicasToWrite }}, so the primary is refusing writes.
+        {{- end }}
+        - alert: ValkeyMemoryHigh
+          expr: (redis_memory_used_bytes{ {{- $sel -}} } / redis_memory_max_bytes{ {{- $sel -}} }) * 100 > {{ $pr.memoryHighPercent }} and redis_memory_max_bytes{ {{- $sel -}} } > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Valkey {{ "{{ $labels.pod }}" }} uses more than {{ $pr.memoryHighPercent }}% of maxmemory
+            description: With maxmemory-policy {{ .Values.valkey.config.maxmemoryPolicy }}, writes are rejected or keys evicted at the limit.
+        - alert: ValkeyEvictingKeys
+          expr: increase(redis_evicted_keys_total{ {{- $sel -}} }[5m]) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Valkey {{ "{{ $labels.pod }}" }} is evicting keys
+            description: maxmemory is reached; raise the memory limit or review the eviction policy.
+        - alert: ValkeyRejectedConnections
+          expr: increase(redis_rejected_connections_total{ {{- $sel -}} }[5m]) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Valkey {{ "{{ $labels.pod }}" }} rejected connections
+            description: maxclients is reached.
+        {{- with $pr.extraRules }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+{{- end }}
