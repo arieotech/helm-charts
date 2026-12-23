@@ -1,0 +1,396 @@
+## Arieotech Valkey chart: production defaults.
+## Full reference: README.md. Every value is validated by values.schema.json.
+
+## @section Global
+global:
+  ## Overrides the registry of every image in this chart.
+  imageRegistry: ""
+  ## Image pull secrets for every pod: names (strings) or {name: ...} objects.
+  imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+## Labels and annotations added to every resource. Keep personal data out of them (DPDP).
+commonLabels: {}
+commonAnnotations: {}
+clusterDomain: cluster.local
+
+## @section Architecture
+## replication: one primary, valkey.replicas - 1 replicas, and Sentinel for automatic
+##              failover. Needs valkey.replicas >= 2.
+## standalone:  a single Valkey pod, no replication and no Sentinel.
+## Cluster mode (sharding) is not in this chart: use the valkey-operator for that.
+architecture: replication
+
+## @section Images
+image:
+  registry: docker.io
+  repository: valkey/valkey
+  ## Valkey 9.0 or later is required (coordinated Sentinel failover).
+  tag: "9.2.2"
+  ## Pin by digest in production. When set it takes precedence over tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+## @section Authentication
+## Auth is always on. Each component gets its own ACL user with only the commands it needs:
+##   default     your applications (AUTH <password>); permissions below
+##   replicator  replicas syncing from the primary: PSYNC, REPLCONF, PING
+##   sentinel    Sentinel managing the data pods (INFO, ROLE, REPLICAOF, FAILOVER, ...)
+##   exporter    the metrics exporter: read-only server statistics
+## Passwords are stored in users.acl as SHA-256 hashes, never in plain text.
+auth:
+  ## Secret holding the passwords (works with External Secrets Operator). Leave empty
+  ## and the chart creates one with random passwords, kept across upgrades.
+  existingSecret: ""
+  ## Keys in that Secret.
+  secretKeys:
+    defaultPassword: default-password
+    replicationPassword: replication-password
+    ## Password of the Sentinel endpoint itself (clients that talk to Sentinel use it).
+    sentinelPassword: sentinel-password
+    ## Password of the "sentinel" ACL user on the data pods.
+    sentinelNodePassword: sentinel-node-password
+    exporterPassword: exporter-password
+  ## ACL rules for the "default" user (your applications). Tighten for shared clusters,
+  ## e.g. "~app:* &* +@all -@dangerous".
+  defaultUserPermissions: "~* &* +@all"
+  ## Extra ACL users. Each password is read from its own Secret.
+  ##   - name: reader
+  ##     permissions: "~* -@all +@read +ping +info"
+  ##     existingSecret: my-reader-secret
+  ##     passwordKey: password
+  extraUsers: []
+
+## @section TLS
+tls:
+  ## Serve TLS only (plain-text ports are closed). Replication, Sentinel and the
+  ## exporter all use TLS too.
+  enabled: false
+  ## Secret with tls.crt, tls.key and ca.crt. Ignored when certManager.enabled.
+  existingSecret: ""
+  ## Require client certificates (tls-auth-clients). Off: clients authenticate with ACL passwords.
+  authClients: false
+  certManager:
+    ## Create a cert-manager Certificate for all pods and services of this release.
+    enabled: false
+    ## Issuer to sign it. Ignored when selfSigned is true.
+    issuerRef:
+      name: ""
+      kind: ClusterIssuer
+      group: cert-manager.io
+    ## Create a private CA for this release (self-signed root, CA issuer, server cert).
+    ## Handy for tests and closed environments; use your own issuer in production.
+    selfSigned: false
+    duration: 2160h
+    renewBefore: 360h
+
+## @section Valkey (data pods)
+valkey:
+  ## Pods in the StatefulSet. In replication mode: 1 primary + (replicas - 1) replicas.
+  replicas: 3
+  port: 6379
+  config:
+    ## noeviction suits a data store. For a pure cache use allkeys-lru or allkeys-lfu.
+    maxmemoryPolicy: noeviction
+    ## maxmemory as a percentage of the container memory limit. The rest is headroom
+    ## for replication buffers, fork for RDB/AOF rewrite and fragmentation.
+    maxmemoryPercent: 75
+    appendonly: true
+    appendfsync: everysec
+    ## RDB snapshot rules. Empty string disables RDB snapshots.
+    save: "3600 1 300 100 60 10000"
+    logLevel: notice
+    ## Replication mode: the primary stops accepting writes when fewer than this many
+    ## replicas are connected with lag <= minReplicasMaxLag seconds. Prevents a cut-off
+    ## primary from acknowledging writes that a failover would then discard.
+    ## Set to 0 to always accept writes.
+    minReplicasToWrite: 1
+    minReplicasMaxLag: 10
+    ## Raw valkey.conf lines appended at the end.
+    extra: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  persistence:
+    enabled: true
+    size: 8Gi
+    ## Empty uses the cluster default StorageClass.
+    storageClass: ""
+    accessModes:
+      - ReadWriteOnce
+    annotations: {}
+    ## What happens to the PVCs when the StatefulSet is deleted or scaled down.
+    retentionPolicy:
+      whenDeleted: Retain
+      whenScaled: Retain
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+  ## Must be longer than preStopTimeoutSeconds plus the time Valkey needs to save on shutdown.
+  terminationGracePeriodSeconds: 90
+  ## How long the primary's preStop waits for the coordinated failover to finish.
+  preStopTimeoutSeconds: 45
+  ## How long a starting pod waits for Sentinel to name a reachable primary before it
+  ## exits and lets Kubernetes restart it. It never promotes itself.
+  startupTimeoutSeconds: 180
+  ## Seconds a new pod must stay ready before the StatefulSet moves to the next one,
+  ## giving Sentinel time to see it as a replica.
+  minReadySeconds: 10
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 4
+    failureThreshold: 3
+  livenessProbe:
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+  ## Pod-level placement. When affinity is empty the chart adds a preferred
+  ## anti-affinity that spreads the pods across nodes.
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  ## When empty the chart spreads pods across zones (ScheduleAnyway).
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podLabels: {}
+  podAnnotations: {}
+  ## Extra env vars for the valkey container (list of EnvVar).
+  extraEnv: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  service:
+    type: ClusterIP
+    port: 6379
+    annotations: {}
+  ## Replication mode: a "<fullname>-read" Service that selects replicas only.
+  readService:
+    enabled: true
+    annotations: {}
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+
+## @section Sentinel
+sentinel:
+  replicas: 3
+  port: 26379
+  ## Name clients use to ask Sentinel for the primary (SENTINEL get-master-addr-by-name).
+  masterSet: mymaster
+  ## Sentinels that must agree the primary is down before a failover starts.
+  ## Keep it a majority of sentinel.replicas.
+  quorum: 2
+  downAfterMilliseconds: 5000
+  ## Also the write pause and catch-up deadline of a coordinated failover.
+  failoverTimeout: 30000
+  parallelSyncs: 1
+  ## Raw sentinel.conf lines appended at the end.
+  extraConfig: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
+  terminationGracePeriodSeconds: 30
+  ## Sentinel resolves pod names during failover. With the default ndots: 5 every
+  ## lookup tries the search domains first, and with glibc one lost UDP reply costs a
+  ## 5 s timeout, which can stall Sentinel. These options shorten both.
+  dnsConfig:
+    options:
+      - name: ndots
+        value: "2"
+      - name: timeout
+        value: "1"
+      - name: attempts
+        value: "3"
+      - name: single-request-reopen
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+  livenessProbe:
+    initialDelaySeconds: 20
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podLabels: {}
+  podAnnotations: {}
+  ## The Sentinel Service listens on sentinel.port too (the scripts use it).
+  service:
+    type: ClusterIP
+    annotations: {}
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+
+## @section Role labeler
+## Replication mode: a sidecar in each data pod that sets the label
+## valkey.arieotech.io/role=master|replica on its own pod, so the "<fullname>" Service
+## always points at the primary and "<fullname>-read" at the replicas. This is what lets
+## clients without Sentinel support follow a failover. It may only get and patch the
+## pods of this StatefulSet (namespaced Role with resourceNames).
+roleLabeler:
+  image:
+    registry: docker.io
+    repository: curlimages/curl
+    tag: "8.24.0"
+    digest: ""
+    pullPolicy: IfNotPresent
+  intervalSeconds: 2
+  resources:
+    requests:
+      cpu: 5m
+      memory: 16Mi
+    limits:
+      cpu: 50m
+      memory: 32Mi
+
+## @section Metrics
+metrics:
+  ## redis_exporter sidecar in each data pod, on port 9121, using the "exporter" ACL user.
+  enabled: true
+  exporter:
+    image:
+      registry: docker.io
+      repository: oliver006/redis_exporter
+      tag: "v1.100.0"
+      digest: ""
+      pullPolicy: IfNotPresent
+    port: 9121
+    extraArgs: []
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        cpu: 100m
+        memory: 64Mi
+  serviceMonitor:
+    ## Needs the Prometheus Operator CRDs.
+    enabled: false
+    namespace: ""
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+    relabelings: []
+    metricRelabelings: []
+  prometheusRule:
+    enabled: false
+    namespace: ""
+    labels: {}
+    ## Alert when used memory exceeds this share of maxmemory.
+    memoryHighPercent: 90
+    ## Alert when a replica lags the primary by more than this many seconds.
+    replicationLagSeconds: 30
+    ## Extra rules appended to the group.
+    extraRules: []
+
+## @section Service account and RBAC
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+## Creates the Role and RoleBinding the role labeler needs (replication mode only).
+rbac:
+  create: true
+
+## @section Network policy
+## Deny by default. Allowed in:
+##   - the pods of this release (data, Sentinel, helm tests)
+##   - client pods labelled "<fullname>-client: true" in this namespace
+##   - pods matched by clientNamespaceSelector / clientPodSelector below
+##   - the metrics port from metricsNamespaceSelector (any namespace when empty)
+networkPolicy:
+  enabled: true
+  ## Allow clients from anywhere (skips the client selectors). Not recommended.
+  allowExternalClients: false
+  ## matchLabels of namespaces whose pods may connect, e.g. {kubernetes.io/metadata.name: my-app}
+  clientNamespaceSelector: {}
+  ## matchLabels of pods (in those namespaces, or in this one when no namespace selector).
+  clientPodSelector: {}
+  ## matchLabels of namespaces allowed to scrape metrics. Empty: any namespace.
+  metricsNamespaceSelector: {}
+  ## CIDR of the Kubernetes API server, for the role labeler. Empty: 443/6443 to any address.
+  kubeApiServerCIDR: ""
+  extraIngress: []
+  extraEgress: []
+
+## @section Istio ambient
+## Valkey and Sentinel are plain TCP, so ztunnel's L4 mTLS works without a waypoint.
+## Sentinel and replication use pod IPs, which ambient keeps.
+istio:
+  ambient:
+    enabled: false
+    excludedPorts: []
+
+## @section Compliance
+soc2:
+  ## Log every ACL denial and auth failure (ACL LOG) and keep a slow log, so the
+  ## exporter and your log pipeline can pick them up. Valkey itself does not log JSON.
+  auditLogging:
+    enabled: true
+    ## Log commands slower than this (microseconds).
+    slowlogThresholdMicros: 10000
+    aclLogMaxLen: 256
+dpdp:
+  dataResidency:
+    ## Adds arieotech.com/data-residency: <region> to the data pods and PVCs.
+    enabled: false
+    region: ""
+
+## @section Tests
+tests:
+  image:
+    ## Defaults to the Valkey image above (it carries valkey-cli).
+    registry: ""
+    repository: ""
+    tag: ""
+    digest: ""

@@ -1,0 +1,32 @@
+{{- if and .Values.valkey.pdb.enabled (include "valkey.replication" .) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "valkey.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "valkey") | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.valkey.pdb.maxUnavailable }}
+  ## Lets a drain evict a pod that is already broken instead of blocking on it.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      {{- include "valkey.componentSelectorLabels" (list . "valkey") | nindent 6 }}
+{{- end }}
+{{- if and .Values.sentinel.pdb.enabled (include "valkey.replication" .) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "valkey.sentinelName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "sentinel") | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.sentinel.pdb.maxUnavailable }}
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      {{- include "valkey.componentSelectorLabels" (list . "sentinel") | nindent 6 }}
+{{- end }}

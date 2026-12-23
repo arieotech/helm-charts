@@ -1,0 +1,151 @@
+{{- $replication := include "valkey.replication" . -}}
+{{- $v := .Values.valkey -}}
+## Headless Service: stable pod DNS names. Not-ready addresses are published so
+## Sentinel can find pod 0 on first install and pods can find each other while syncing.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "valkey.headless" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "valkey") | nindent 4 }}
+  {{- with include "valkey.annotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "valkey.componentSelectorLabels" (list . "valkey") | nindent 4 }}
+  ports:
+    - name: valkey
+      port: {{ $v.port }}
+      targetPort: valkey
+      protocol: TCP
+---
+## Primary Service. Replication mode: selects the pod labelled role=master by the role
+## labeler, so clients without Sentinel support always write to the current primary.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "valkey.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "valkey") | nindent 4 }}
+  {{- $ann := merge (dict) $v.service.annotations (fromYaml (include "valkey.annotations" .)) }}
+  {{- with $ann }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $v.service.type }}
+  selector:
+    {{- include "valkey.componentSelectorLabels" (list . "valkey") | nindent 4 }}
+    {{- if $replication }}
+    {{ include "valkey.roleLabel" . }}: master
+    {{- end }}
+  ports:
+    - name: valkey
+      port: {{ $v.service.port }}
+      targetPort: valkey
+      protocol: TCP
+{{- if and $replication $v.readService.enabled }}
+---
+## Replica-only Service for read traffic.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "valkey.fullname" . }}-read
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "valkey") | nindent 4 }}
+  {{- $rann := merge (dict) $v.readService.annotations (fromYaml (include "valkey.annotations" .)) }}
+  {{- with $rann }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "valkey.componentSelectorLabels" (list . "valkey") | nindent 4 }}
+    {{ include "valkey.roleLabel" . }}: replica
+  ports:
+    - name: valkey
+      port: {{ $v.service.port }}
+      targetPort: valkey
+      protocol: TCP
+{{- end }}
+{{- if $replication }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "valkey.sentinelHeadless" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "sentinel") | nindent 4 }}
+  {{- with include "valkey.annotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "valkey.componentSelectorLabels" (list . "sentinel") | nindent 4 }}
+  ports:
+    - name: sentinel
+      port: {{ .Values.sentinel.port }}
+      targetPort: sentinel
+      protocol: TCP
+---
+## Sentinel Service for Sentinel-aware clients (SENTINEL get-master-addr-by-name).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "valkey.sentinelName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "sentinel") | nindent 4 }}
+  {{- $sann := merge (dict) .Values.sentinel.service.annotations (fromYaml (include "valkey.annotations" .)) }}
+  {{- with $sann }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.sentinel.service.type }}
+  selector:
+    {{- include "valkey.componentSelectorLabels" (list . "sentinel") | nindent 4 }}
+  ports:
+    - name: sentinel
+      port: {{ .Values.sentinel.port }}
+      targetPort: sentinel
+      protocol: TCP
+{{- end }}
+{{- if .Values.metrics.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "valkey.fullname" . }}-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "metrics") | nindent 4 }}
+  {{- with include "valkey.annotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    {{- include "valkey.componentSelectorLabels" (list . "valkey") | nindent 4 }}
+  ports:
+    - name: metrics
+      port: {{ .Values.metrics.exporter.port }}
+      targetPort: metrics
+      protocol: TCP
+{{- end }}

@@ -1,0 +1,474 @@
+{{- $replication := include "valkey.replication" . -}}
+{{- $cfg := .Values.valkey.config -}}
+{{- $managed := list "default" "replicator" "sentinel" "exporter" -}}
+{{- range .Values.auth.extraUsers }}{{ $managed = append $managed .name }}{{ end -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "valkey.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+  {{- with include "valkey.annotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+data:
+  valkey.conf: |
+    # Static part of valkey.conf. start-valkey.sh adds ports, TLS, ACL, maxmemory and
+    # replication, and writes the result to an emptyDir so every start begins from a
+    # clean topology (a stale "replicaof" on disk never decides the role).
+    bind * -::*
+    protected-mode yes
+    dir /data
+    daemonize no
+    logfile ""
+    loglevel {{ $cfg.logLevel }}
+    maxmemory-policy {{ $cfg.maxmemoryPolicy }}
+    appendonly {{ ternary "yes" "no" $cfg.appendonly }}
+    appendfsync {{ $cfg.appendfsync }}
+    save {{ $cfg.save | quote }}
+    replica-read-only yes
+    repl-diskless-sync yes
+    # On SIGTERM a primary waits up to this long for replicas to catch up before exiting.
+    shutdown-timeout 10
+    {{- if .Values.soc2.auditLogging.enabled }}
+    acllog-max-len {{ .Values.soc2.auditLogging.aclLogMaxLen }}
+    slowlog-log-slower-than {{ .Values.soc2.auditLogging.slowlogThresholdMicros }}
+    slowlog-max-len 256
+    latency-monitor-threshold 100
+    {{- end }}
+    {{- with $cfg.extra }}
+    {{- . | nindent 4 }}
+    {{- end }}
+  {{- if $replication }}
+  sentinel.conf: |
+    bind * -::*
+    protected-mode no
+    daemonize no
+    logfile ""
+    dir /sentinel-conf
+    # Pods are known by their stable DNS names, not IPs. A restarted pod keeps its
+    # name, so Sentinel never keeps (and waits on) stale replica entries, and never
+    # talks to an unrelated pod that happens to reuse an old IP.
+    sentinel resolve-hostnames yes
+    sentinel announce-hostnames yes
+    {{- with .Values.sentinel.extraConfig }}
+    {{- . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "valkey.fullname" . }}-scripts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+  {{- with include "valkey.annotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+data:
+  lib.sh: |
+    # Shared helpers. POSIX sh (dash in the Valkey image).
+    log() {
+      printf '%s level=%s pod=%s msg="%s"\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "${POD_NAME:-}" "$2" >&2
+    }
+
+    tls_args() {
+      if [ "${VALKEY_TLS:-0}" = "1" ]; then
+        printf '%s' "--tls --cacert /tls/ca.crt"
+        if [ "${VALKEY_TLS_AUTH_CLIENTS:-0}" = "1" ]; then
+          printf '%s' " --cert /tls/tls.crt --key /tls/tls.key"
+        fi
+      fi
+    }
+
+    # node_cli HOST ARGS...: talk to a data pod as the "sentinel" ACL user, which has
+    # only INFO, ROLE, PING and the failover commands. Used by probes and scripts so a
+    # tightened "default" user never breaks them.
+    node_cli() {
+      host="$1"; shift
+      # shellcheck disable=SC2046
+      VALKEYCLI_AUTH="$VALKEY_SENTINEL_NODE_PASSWORD" timeout 5 valkey-cli $(tls_args) \
+        --user sentinel -t 2 -h "$host" -p "$VALKEY_PORT" "$@" 2>/dev/null | tr -d '\r'
+    }
+
+    # sentinel_cli HOST ARGS...: talk to a Sentinel.
+    sentinel_cli() {
+      host="$1"; shift
+      # shellcheck disable=SC2046
+      VALKEYCLI_AUTH="$VALKEY_SENTINEL_PASSWORD" timeout 5 valkey-cli $(tls_args) \
+        -t 2 -h "$host" -p "$SENTINEL_PORT" "$@" 2>/dev/null | tr -d '\r'
+    }
+
+    info_field() {
+      printf '%s\n' "$1" | sed -n "s/^$2://p" | head -n 1
+    }
+
+    resolve() {
+      getent hosts "$1" 2>/dev/null | head -n 1 | cut -d ' ' -f 1
+    }
+
+    # Quote a value for valkey.conf / sentinel.conf.
+    conf_quote() {
+      printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+    }
+
+    sha256() {
+      printf '%s' "$1" | sha256sum | cut -d ' ' -f 1
+    }
+
+  start-valkey.sh: |
+    #!/bin/sh
+    # Starts a data pod. In replication mode the role comes from Sentinel only: this
+    # pod never promotes itself, so a restarting former primary cannot come back
+    # writable next to the real one.
+    set -eu
+    . /scripts/lib.sh
+
+    ACL=/data/users.acl
+    CONF=/valkey-conf/valkey.conf
+
+    write_acl() {
+      tmp=/data/.users.acl.tmp
+      : > "$tmp"
+      chmod 600 "$tmp"
+      if [ -f "$ACL" ]; then
+        # Keep users added at runtime (ACL SETUSER + ACL SAVE); rewrite the managed ones
+        # so a password rotated in the Secret takes effect on the next restart.
+        grep -v -E '^user ({{ join "|" $managed }}) ' "$ACL" >> "$tmp" || true
+      fi
+      printf 'user default on #%s %s\n' "$(sha256 "$VALKEY_DEFAULT_PASSWORD")" {{ .Values.auth.defaultUserPermissions | squote }} >> "$tmp"
+      printf 'user replicator on #%s resetchannels -@all +psync +replconf +ping\n' "$(sha256 "$VALKEY_REPLICATION_PASSWORD")" >> "$tmp"
+      printf 'user sentinel on #%s allchannels -@all +auth +client|setname +client|kill +client|pause +client|unpause +config|rewrite +multi +exec +failover +info +ping +publish +subscribe +role +script|kill +slaveof +replicaof\n' "$(sha256 "$VALKEY_SENTINEL_NODE_PASSWORD")" >> "$tmp"
+      printf 'user exporter on #%s resetchannels -@all +@connection +memory -readonly +strlen +config|get +xinfo +pfcount -quit +zcard +type +xlen -readwrite -command +command|info +client -wait +scard +llen +hlen +get +eval +slowlog +commandlog|len +cluster|info +cluster|slots +cluster|nodes -hello -echo +info +latency +scan -reset -auth -asking\n' "$(sha256 "$VALKEY_EXPORTER_PASSWORD")" >> "$tmp"
+      {{- range $i, $u := .Values.auth.extraUsers }}
+      printf 'user %s on #%s %s\n' {{ $u.name | squote }} "$(sha256 "$EXTRA_USER_{{ $i }}_PASSWORD")" {{ $u.permissions | squote }} >> "$tmp"
+      {{- end }}
+      mv "$tmp" "$ACL"
+    }
+
+    {{- if $replication }}
+
+    # Another data pod that answers as a primary, if any.
+    other_primary() {
+      n=0
+      while [ "$n" -lt "$VALKEY_REPLICAS" ]; do
+        host="$VALKEY_STS-$n.$VALKEY_HEADLESS"
+        n=$((n + 1))
+        [ "$host" = "$SELF_HOST" ] && continue
+        if [ "$(node_cli "$host" role | head -n 1)" = "master" ]; then
+          echo "$host"
+          return 0
+        fi
+      done
+      return 1
+    }
+
+    # Ask Sentinel for the primary until it names one that answers as a primary.
+    # When it names this pod, this pod is restarting after it was the primary
+    # (pods keep their DNS name). If Sentinel knows replicas that can take over,
+    # wait through its detection window instead of coming back writable next to a
+    # replica it is about to promote; start as the primary only if no failover
+    # happens. With no known replicas (first install, cold start) start at once.
+    find_primary() {
+      deadline=$(( $(date +%s) + {{ int .Values.valkey.startupTimeoutSeconds }} ))
+      grace_until=""
+      while [ "$(date +%s)" -lt "$deadline" ]; do
+        addr=$(sentinel_cli "$SENTINEL_SERVICE" sentinel get-master-addr-by-name "$SENTINEL_MASTER_SET" | head -n 1)
+        if [ -z "$addr" ]; then
+          log info "no answer from Sentinel yet; waiting"
+        elif [ "$addr" = "$SELF_HOST" ] || [ "$addr" = "$POD_IP" ]; then
+          if other=$(other_primary); then
+            PRIMARY="$other"
+            return 0
+          fi
+          master=$(sentinel_cli "$SENTINEL_SERVICE" sentinel master "$SENTINEL_MASTER_SET")
+          known=$(printf '%s\n' "$master" | sed -n '/^num-slaves$/{n;p;q;}')
+          flags=$(printf '%s\n' "$master" | sed -n '/^flags$/{n;p;q;}')
+          if [ "${known:-0}" = "0" ]; then
+            PRIMARY=self
+            return 0
+          fi
+          case "$flags" in
+            *failover_in_progress*)
+              log info "Sentinel is failing over; waiting for the new primary"
+              ;;
+            *)
+              now=$(date +%s)
+              if [ -z "$grace_until" ]; then
+                grace_until=$(( now + {{ add (div (int .Values.sentinel.downAfterMilliseconds) 1000) 10 }} ))
+                log info "Sentinel still names this pod as the primary and knows $known replica(s); waiting for a possible failover"
+              elif [ "$now" -ge "$grace_until" ]; then
+                log info "no failover happened; starting as the primary"
+                PRIMARY=self
+                return 0
+              fi
+              ;;
+          esac
+        else
+          role=$(node_cli "$addr" role | head -n 1)
+          if [ "$role" = "master" ]; then
+            PRIMARY="$addr"
+            return 0
+          fi
+          log info "Sentinel names $addr as the primary, but it does not answer as one yet; waiting"
+        fi
+        sleep 2
+      done
+      return 1
+    }
+    {{- end }}
+
+    SELF_HOST="$POD_NAME.$VALKEY_HEADLESS"
+
+    write_acl
+
+    MEM_LIMIT="${MEMORY_LIMIT_BYTES:-0}"
+    MAXMEMORY=$(( MEM_LIMIT / 100 * {{ int $cfg.maxmemoryPercent }} ))
+
+    {
+      cat /config/valkey.conf
+      if [ "${VALKEY_TLS:-0}" = "1" ]; then
+        echo "port 0"
+        echo "tls-port $VALKEY_PORT"
+        echo "tls-cert-file /tls/tls.crt"
+        echo "tls-key-file /tls/tls.key"
+        echo "tls-ca-cert-file /tls/ca.crt"
+        echo "tls-replication yes"
+        if [ "${VALKEY_TLS_AUTH_CLIENTS:-0}" = "1" ]; then echo "tls-auth-clients yes"; else echo "tls-auth-clients no"; fi
+      else
+        echo "port $VALKEY_PORT"
+      fi
+      echo "aclfile $ACL"
+      echo "maxmemory $MAXMEMORY"
+      {{- if $replication }}
+      echo "masteruser replicator"
+      echo "masterauth $(conf_quote "$VALKEY_REPLICATION_PASSWORD")"
+      echo "replica-announce-ip $SELF_HOST"
+      echo "replica-announce-port $VALKEY_PORT"
+      echo "min-replicas-to-write {{ int $cfg.minReplicasToWrite }}"
+      echo "min-replicas-max-lag {{ int $cfg.minReplicasMaxLag }}"
+      {{- end }}
+    } > "$CONF"
+    chmod 600 "$CONF"
+
+    {{- if $replication }}
+
+    PRIMARY=""
+    if ! find_primary; then
+      log error "Sentinel named no reachable primary within {{ int .Values.valkey.startupTimeoutSeconds }}s; exiting so Kubernetes retries (this pod never promotes itself)"
+      exit 1
+    fi
+    if [ "$PRIMARY" = "self" ]; then
+      log info "Sentinel names this pod as the primary"
+    else
+      log info "starting as a replica of $PRIMARY"
+      echo "replicaof $PRIMARY $VALKEY_PORT" >> "$CONF"
+    fi
+    {{- end }}
+
+    log info "starting valkey-server, maxmemory=$MAXMEMORY"
+    exec valkey-server "$CONF"
+
+  readiness-valkey.sh: |
+    #!/bin/sh
+    # Ready only when the pod can do its job: a primary answers, a replica is
+    # connected to its primary and has finished the sync. Also records the role for
+    # the role labeler.
+    . /scripts/lib.sh
+    info=$(node_cli 127.0.0.1 info replication) || exit 1
+    role=$(info_field "$info" role)
+    record() {
+      printf '%s' "$1" > /run/valkey-role/role.tmp && mv /run/valkey-role/role.tmp /run/valkey-role/role
+    }
+    case "$role" in
+      master)
+        record master
+        exit 0
+        ;;
+      slave)
+        record replica
+        link=$(info_field "$info" master_link_status)
+        syncing=$(info_field "$info" master_sync_in_progress)
+        [ "$link" = "up" ] && [ "$syncing" = "0" ] && exit 0
+        exit 1
+        ;;
+    esac
+    exit 1
+
+  liveness-valkey.sh: |
+    #!/bin/sh
+    # Alive while the server answers, also while it loads its dataset.
+    . /scripts/lib.sh
+    reply=$(node_cli 127.0.0.1 ping)
+    case "$reply" in
+      PONG|LOADING*|MASTERDOWN*|BUSY*) exit 0 ;;
+    esac
+    exit 1
+
+  {{- if $replication }}
+
+  prestop-valkey.sh: |
+    #!/bin/sh
+    # Before a primary stops, ask Sentinel for a COORDINATED failover: the primary
+    # pauses writes, waits until the chosen replica has every write, then swaps roles.
+    # Writes acknowledged before the pause are kept; writes sent during the pause are
+    # held and then redirected, never acknowledged and lost.
+    . /scripts/lib.sh
+    info=$(node_cli 127.0.0.1 info replication)
+    if [ "$(info_field "$info" role)" != "master" ]; then
+      log info "not the primary, shutting down"
+      exit 0
+    fi
+
+    deadline=$(( $(date +%s) + {{ int .Values.valkey.preStopTimeoutSeconds }} ))
+    handed_over() {
+      i=$(node_cli 127.0.0.1 info replication)
+      [ "$(info_field "$i" role)" = "slave" ] && [ "$(info_field "$i" master_failover_state)" = "no-failover" ]
+    }
+
+    log info "this pod is the primary; asking Sentinel for a coordinated failover"
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+      n=0
+      while [ "$n" -lt "$SENTINEL_REPLICAS" ]; do
+        sentinel="$SENTINEL_STS-$n.$SENTINEL_HEADLESS"
+        n=$((n + 1))
+        reply=$(sentinel_cli "$sentinel" sentinel failover "$SENTINEL_MASTER_SET" coordinated)
+        case "$reply" in
+          OK|*INPROG*) ;;
+          *)
+            log warn "sentinel ${sentinel%%.*} answered '${reply:-nothing}'"
+            continue
+            ;;
+        esac
+        polls=0
+        while [ "$polls" -lt 60 ] && [ "$(date +%s)" -lt "$deadline" ]; do
+          if handed_over; then
+            log info "failover done; now a replica of $(info_field "$(node_cli 127.0.0.1 info replication)" master_host)"
+            exit 0
+          fi
+          sleep 0.5
+          polls=$((polls + 1))
+        done
+      done
+      sleep 1
+    done
+    log warn "still the primary after {{ int .Values.valkey.preStopTimeoutSeconds }}s; shutting down anyway (Sentinel fails over after down-after-milliseconds)"
+    exit 0
+
+  start-sentinel.sh: |
+    #!/bin/sh
+    # Starts a Sentinel. It monitors the primary that the other Sentinels already
+    # follow; failing that, the data pod that reports itself as primary; failing that
+    # (first install), pod 0.
+    set -eu
+    . /scripts/lib.sh
+
+    CONF=/sentinel-conf/sentinel.conf
+    ORDINAL="${POD_NAME##*-}"
+    PRIMARY=""
+
+    i=0
+    while [ "$i" -lt "$SENTINEL_REPLICAS" ] && [ -z "$PRIMARY" ]; do
+      if [ "$i" != "$ORDINAL" ]; then
+        PRIMARY=$(sentinel_cli "$SENTINEL_STS-$i.$SENTINEL_HEADLESS" sentinel get-master-addr-by-name "$SENTINEL_MASTER_SET" | head -n 1)
+        [ -n "$PRIMARY" ] && log info "sentinel $i follows primary $PRIMARY"
+      fi
+      i=$((i + 1))
+    done
+
+    j=0
+    while [ "$j" -lt "$VALKEY_REPLICAS" ] && [ -z "$PRIMARY" ]; do
+      host="$VALKEY_STS-$j.$VALKEY_HEADLESS"
+      if [ "$(node_cli "$host" role | head -n 1)" = "master" ]; then
+        PRIMARY="$host"
+        log info "data pod $j reports itself as primary"
+      fi
+      j=$((j + 1))
+    done
+
+    if [ -z "$PRIMARY" ]; then
+      PRIMARY="$VALKEY_STS-0.$VALKEY_HEADLESS"
+      log info "no primary known; bootstrapping with $VALKEY_STS-0"
+    fi
+    # Sentinel resolves the name when it loads its config and refuses to start if it
+    # cannot, so wait until the primary's DNS record exists.
+    until [ -n "$(resolve "$PRIMARY")" ]; do
+      log info "waiting for $PRIMARY to resolve"
+      sleep 2
+    done
+
+    # A stable Sentinel ID per pod: after a restart (new IP) the other Sentinels
+    # update this one's address instead of counting a new Sentinel, so the
+    # majority needed to authorize a failover does not grow with every restart.
+    MYID=$(printf '%s' "$POD_NAMESPACE/$POD_NAME" | sha1sum | cut -c 1-40)
+
+    {
+      cat /config/sentinel.conf
+      if [ "${VALKEY_TLS:-0}" = "1" ]; then
+        echo "port 0"
+        echo "tls-port $SENTINEL_PORT"
+        echo "tls-cert-file /tls/tls.crt"
+        echo "tls-key-file /tls/tls.key"
+        echo "tls-ca-cert-file /tls/ca.crt"
+        echo "tls-replication yes"
+        if [ "${VALKEY_TLS_AUTH_CLIENTS:-0}" = "1" ]; then echo "tls-auth-clients yes"; else echo "tls-auth-clients no"; fi
+      else
+        echo "port $SENTINEL_PORT"
+      fi
+      echo "sentinel myid $MYID"
+      echo "sentinel announce-ip $POD_NAME.$SENTINEL_HEADLESS"
+      echo "sentinel announce-port $SENTINEL_PORT"
+      echo "requirepass $(conf_quote "$VALKEY_SENTINEL_PASSWORD")"
+      echo "sentinel sentinel-pass $(conf_quote "$VALKEY_SENTINEL_PASSWORD")"
+      echo "sentinel monitor $SENTINEL_MASTER_SET $PRIMARY $VALKEY_PORT {{ int .Values.sentinel.quorum }}"
+      echo "sentinel auth-user $SENTINEL_MASTER_SET sentinel"
+      echo "sentinel auth-pass $SENTINEL_MASTER_SET $(conf_quote "$VALKEY_SENTINEL_NODE_PASSWORD")"
+      echo "sentinel down-after-milliseconds $SENTINEL_MASTER_SET {{ int .Values.sentinel.downAfterMilliseconds }}"
+      echo "sentinel failover-timeout $SENTINEL_MASTER_SET {{ int .Values.sentinel.failoverTimeout }}"
+      echo "sentinel parallel-syncs $SENTINEL_MASTER_SET {{ int .Values.sentinel.parallelSyncs }}"
+    } > "$CONF"
+    chmod 600 "$CONF"
+
+    log info "starting sentinel (id $MYID), monitoring $PRIMARY"
+    exec valkey-server "$CONF" --sentinel
+
+  probe-sentinel.sh: |
+    #!/bin/sh
+    . /scripts/lib.sh
+    [ "$(sentinel_cli 127.0.0.1 ping)" = "PONG" ]
+
+  role-labeler.sh: |
+    #!/bin/sh
+    # Sets valkey.arieotech.io/role=master|replica on this pod whenever the role
+    # recorded by the readiness probe changes. Runs in the curl image (BusyBox sh).
+    trap 'exit 0' TERM INT
+    SA=/var/run/secrets/kubernetes.io/serviceaccount
+    API="https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT}"
+    URL="$API/api/v1/namespaces/$POD_NAMESPACE/pods/$POD_NAME"
+    last=""
+    while true; do
+      role=$(cat /run/valkey-role/role 2>/dev/null || true)
+      case "$role" in
+        master|replica)
+          if [ "$role" != "$last" ]; then
+            body="{\"metadata\":{\"labels\":{\"{{ include "valkey.roleLabel" . }}\":\"$role\"}}}"
+            if curl -sS --fail -o /dev/null --max-time 5 --cacert "$SA/ca.crt" \
+                 -H "Authorization: Bearer $(cat "$SA/token")" \
+                 -H "Content-Type: application/merge-patch+json" \
+                 -X PATCH --data "$body" "$URL"; then
+              echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) level=info pod=$POD_NAME msg=\"labelled role=$role\""
+              last="$role"
+            else
+              echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) level=warn pod=$POD_NAME msg=\"could not label role=$role, retrying\"" >&2
+            fi
+          fi
+          ;;
+      esac
+      sleep {{ int .Values.roleLabeler.intervalSeconds }} &
+      wait $!
+    done
+  {{- end }}

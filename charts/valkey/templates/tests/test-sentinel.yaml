@@ -1,0 +1,17 @@
+{{- if include "valkey.replication" . }}
+{{- $script := `
+echo "Ask Sentinel for the primary"
+addr=$(sentinel_cli "$SENTINEL_SERVICE" sentinel get-master-addr-by-name "$SENTINEL_MASTER_SET" | head -n 1)
+[ -n "$addr" ]
+echo "Sentinel names $addr"
+[ "$(node_cli "$addr" role | head -n 1)" = "master" ]
+echo "The primary Service reaches the same pod"
+run_id_sentinel=$(info_field "$(node_cli "$addr" info server)" run_id)
+run_id_service=$(info_field "$(app_cli "$VALKEY_SERVICE" info server)" run_id)
+[ "$run_id_sentinel" = "$run_id_service" ]
+echo "Sentinels agree and have a quorum"
+sentinel_cli "$SENTINEL_SERVICE" sentinel ckquorum "$SENTINEL_MASTER_SET" | grep -q '^OK'
+echo "OK"
+` -}}
+{{ include "valkey.testPod" (list . "sentinel" $script) }}
+{{- end }}

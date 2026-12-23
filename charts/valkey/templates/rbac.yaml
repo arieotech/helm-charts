@@ -1,0 +1,50 @@
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "valkey.serviceAccountName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+  {{- $ann := merge (dict) .Values.serviceAccount.annotations (fromYaml (include "valkey.annotations" .)) }}
+  {{- with $ann }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+{{- end }}
+{{- if and .Values.rbac.create (include "valkey.replication" .) }}
+---
+## The role labeler may read and label only the pods of this StatefulSet.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "valkey.fullname" . }}-role-labeler
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "patch"]
+    resourceNames:
+      {{- range $i, $_ := until (int .Values.valkey.replicas) }}
+      - {{ include "valkey.fullname" $ }}-{{ $i }}
+      {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "valkey.fullname" . }}-role-labeler
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "valkey.fullname" . }}-role-labeler
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "valkey.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

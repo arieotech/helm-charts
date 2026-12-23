@@ -1,0 +1,147 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy -}}
+{{- $replication := include "valkey.replication" . -}}
+{{- $ambient := and .Values.istio .Values.istio.ambient .Values.istio.ambient.enabled -}}
+{{- /* Peers: every pod of this release (data, Sentinel, helm tests). */ -}}
+{{- $peers := dict "podSelector" (dict "matchLabels" (fromYaml (include "valkey.selectorLabels" .))) -}}
+{{- $clients := list $peers (dict "podSelector" (dict "matchLabels" (dict (include "valkey.clientLabel" .) "true"))) -}}
+{{- if or $np.clientNamespaceSelector $np.clientPodSelector }}
+{{- $c := dict -}}
+{{- with $np.clientNamespaceSelector }}{{ $_ := set $c "namespaceSelector" (dict "matchLabels" .) }}{{ end -}}
+{{- with $np.clientPodSelector }}{{ $_ := set $c "podSelector" (dict "matchLabels" .) }}{{ end -}}
+{{- $clients = append $clients $c -}}
+{{- end -}}
+{{- $metricsFrom := dict "namespaceSelector" (dict) -}}
+{{- with $np.metricsNamespaceSelector }}{{ $metricsFrom = dict "namespaceSelector" (dict "matchLabels" .) }}{{ end -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "valkey.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "valkey") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "valkey.componentSelectorLabels" (list . "valkey") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - port: {{ .Values.valkey.port }}
+          protocol: TCP
+        {{- if $ambient }}
+        ## HBONE: in ambient mode ztunnel delivers mesh traffic on 15008.
+        - port: 15008
+          protocol: TCP
+        {{- end }}
+      {{- if not $np.allowExternalClients }}
+      from:
+        {{- toYaml $clients | nindent 8 }}
+      {{- end }}
+    {{- if .Values.metrics.enabled }}
+    - ports:
+        - port: {{ .Values.metrics.exporter.port }}
+          protocol: TCP
+      from:
+        {{- toYaml (list $metricsFrom) | nindent 8 }}
+    {{- end }}
+    {{- with $np.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    ## Replication and Sentinel lookups between the pods of this release.
+    - to:
+        {{- toYaml (list $peers) | nindent 8 }}
+      ports:
+        - port: {{ .Values.valkey.port }}
+          protocol: TCP
+        {{- if $replication }}
+        - port: {{ .Values.sentinel.port }}
+          protocol: TCP
+        {{- end }}
+        {{- if $ambient }}
+        - port: 15008
+          protocol: TCP
+        {{- end }}
+    {{- if $replication }}
+    ## Role labeler: the Kubernetes API server.
+    {{- if $np.kubeApiServerCIDR }}
+    - to:
+        - ipBlock:
+            cidr: {{ $np.kubeApiServerCIDR }}
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 6443
+          protocol: TCP
+    {{- else }}
+    - ports:
+        - port: 443
+          protocol: TCP
+        - port: 6443
+          protocol: TCP
+    {{- end }}
+    {{- end }}
+    {{- with $np.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- if $replication }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "valkey.sentinelName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "sentinel") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "valkey.componentSelectorLabels" (list . "sentinel") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - port: {{ .Values.sentinel.port }}
+          protocol: TCP
+        {{- if $ambient }}
+        - port: 15008
+          protocol: TCP
+        {{- end }}
+      {{- if not $np.allowExternalClients }}
+      from:
+        {{- toYaml $clients | nindent 8 }}
+      {{- end }}
+    {{- with $np.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        {{- toYaml (list $peers) | nindent 8 }}
+      ports:
+        - port: {{ .Values.valkey.port }}
+          protocol: TCP
+        - port: {{ .Values.sentinel.port }}
+          protocol: TCP
+        {{- if $ambient }}
+        - port: 15008
+          protocol: TCP
+        {{- end }}
+    {{- with $np.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- end }}

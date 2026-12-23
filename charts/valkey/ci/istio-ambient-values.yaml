@@ -1,0 +1,7 @@
+## Enrol the pods in Istio ambient (ztunnel L4 mTLS). Harmless without Istio.
+istio:
+  ambient:
+    enabled: true
+valkey:
+  persistence:
+    size: 1Gi

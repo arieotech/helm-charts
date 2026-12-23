@@ -1,0 +1,5 @@
+## A single Valkey pod, no replication, no Sentinel.
+architecture: standalone
+valkey:
+  persistence:
+    size: 1Gi

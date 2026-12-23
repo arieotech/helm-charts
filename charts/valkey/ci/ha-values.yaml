@@ -1,0 +1,16 @@
+## Replication with stricter spreading and a larger Sentinel set.
+valkey:
+  replicas: 3
+  persistence:
+    size: 1Gi
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: valkey
+          app.kubernetes.io/component: valkey
+sentinel:
+  replicas: 5
+  quorum: 3

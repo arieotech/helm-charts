@@ -1,0 +1,38 @@
+{{- $fullname := include "valkey.fullname" . -}}
+{{- $ns := .Release.Namespace -}}
+Valkey {{ .Chart.AppVersion }} is deploying as "{{ .Values.architecture }}" in namespace {{ $ns }}.
+
+Endpoints
+{{- if include "valkey.replication" . }}
+  Primary (reads and writes):  {{ $fullname }}.{{ $ns }}.svc:{{ .Values.valkey.service.port }}
+{{- if .Values.valkey.readService.enabled }}
+  Replicas (reads only):       {{ $fullname }}-read.{{ $ns }}.svc:{{ .Values.valkey.service.port }}
+{{- end }}
+  Sentinel (Sentinel clients): {{ include "valkey.sentinelName" . }}.{{ $ns }}.svc:{{ .Values.sentinel.port }}  master set "{{ .Values.sentinel.masterSet }}"
+{{- else }}
+  Valkey:                      {{ $fullname }}.{{ $ns }}.svc:{{ .Values.valkey.service.port }}
+{{- end }}
+
+Password of the application ("default") user:
+  kubectl get secret -n {{ $ns }} {{ include "valkey.secretName" . }} -o jsonpath='{.data.{{ .Values.auth.secretKeys.defaultPassword }}}' | base64 -d
+{{- if include "valkey.replication" . }}
+Sentinel endpoint password: key "{{ .Values.auth.secretKeys.sentinelPassword }}" in the same Secret.
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+
+NetworkPolicy is on. Client pods must carry the label
+  {{ include "valkey.clientLabel" . }}: "true"
+or match networkPolicy.clientNamespaceSelector / clientPodSelector.
+{{- end }}
+{{- if .Values.tls.enabled }}
+
+TLS only: connect with --tls and the CA from secret {{ include "valkey.tlsSecretName" . }} (ca.crt).
+{{- end }}
+{{- if and (include "valkey.replication" .) (gt (int .Values.valkey.config.minReplicasToWrite) 0) }}
+
+The primary accepts writes only while at least {{ int .Values.valkey.config.minReplicasToWrite }} replica(s) are connected
+(valkey.config.minReplicasToWrite), so a cut-off primary cannot acknowledge writes that a
+failover would discard.
+{{- end }}
+
+Run the tests:  helm test {{ .Release.Name }} -n {{ $ns }}

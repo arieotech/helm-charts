@@ -1,0 +1,256 @@
+{{- $replication := include "valkey.replication" . -}}
+{{- $v := .Values.valkey -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "valkey.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.componentLabels" (list . "valkey") | nindent 4 }}
+  {{- with include "valkey.annotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ ternary (int $v.replicas) 1 (not (empty $replication)) }}
+  serviceName: {{ include "valkey.headless" . }}
+  ## Parallel: on a full restart every pod starts at once and waits for Sentinel,
+  ## instead of pod 1 waiting for pod 0 to be ready (which, with a replication-aware
+  ## readiness probe, can deadlock). Rolling updates still go one pod at a time.
+  podManagementPolicy: Parallel
+  minReadySeconds: {{ $v.minReadySeconds }}
+  updateStrategy:
+    type: RollingUpdate
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: {{ $v.persistence.retentionPolicy.whenDeleted }}
+    whenScaled: {{ $v.persistence.retentionPolicy.whenScaled }}
+  selector:
+    matchLabels:
+      {{- include "valkey.componentSelectorLabels" (list . "valkey") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "valkey.componentLabels" (list . "valkey") | nindent 8 }}
+        {{- include "arieotech.istioAmbientLabels" . | nindent 8 }}
+        {{- with $v.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- include "arieotech.istioExcludedPorts" . | nindent 8 }}
+        {{- include "valkey.dpdpAnnotations" . | nindent 8 }}
+        {{- with $v.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "valkey.serviceAccountName" . }}
+      ## The token is mounted only into the role labeler (projected volume below).
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ $v.terminationGracePeriodSeconds }}
+      {{- include "valkey.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        {{- toYaml $v.podSecurityContext | nindent 8 }}
+      {{- include "valkey.scheduling" (list . "valkey" $v) | nindent 6 }}
+      containers:
+        - name: valkey
+          image: {{ include "valkey.image" (list . .Values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["tini", "--", "sh", "/scripts/start-valkey.sh"]
+          securityContext:
+            {{- toYaml $v.securityContext | nindent 12 }}
+          env:
+            {{- include "valkey.scriptEnv" . | nindent 12 }}
+            - name: MEMORY_LIMIT_BYTES
+              valueFrom:
+                resourceFieldRef:
+                  containerName: valkey
+                  resource: limits.memory
+                  divisor: "1"
+            {{- include "valkey.passwordEnv" (list . "defaultPassword" "VALKEY_DEFAULT_PASSWORD") | nindent 12 }}
+            {{- include "valkey.passwordEnv" (list . "replicationPassword" "VALKEY_REPLICATION_PASSWORD") | nindent 12 }}
+            {{- include "valkey.passwordEnv" (list . "sentinelPassword" "VALKEY_SENTINEL_PASSWORD") | nindent 12 }}
+            {{- include "valkey.passwordEnv" (list . "sentinelNodePassword" "VALKEY_SENTINEL_NODE_PASSWORD") | nindent 12 }}
+            {{- include "valkey.passwordEnv" (list . "exporterPassword" "VALKEY_EXPORTER_PASSWORD") | nindent 12 }}
+            {{- range $i, $u := .Values.auth.extraUsers }}
+            - name: EXTRA_USER_{{ $i }}_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $u.existingSecret }}
+                  key: {{ $u.passwordKey }}
+            {{- end }}
+            {{- with $v.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: valkey
+              containerPort: {{ $v.port }}
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command: ["sh", "/scripts/readiness-valkey.sh"]
+            {{- toYaml $v.readinessProbe | nindent 12 }}
+          livenessProbe:
+            exec:
+              command: ["sh", "/scripts/liveness-valkey.sh"]
+            {{- toYaml $v.livenessProbe | nindent 12 }}
+          {{- if $replication }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "/scripts/prestop-valkey.sh"]
+          {{- end }}
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: valkey-conf
+              mountPath: /valkey-conf
+            - name: run
+              mountPath: /run/valkey-role
+            - name: tmp
+              mountPath: /tmp
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            {{- include "valkey.tlsVolumeMount" . | nindent 12 }}
+            {{- with $v.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+        {{- if $replication }}
+        - name: role-labeler
+          image: {{ include "valkey.image" (list . .Values.roleLabeler.image) }}
+          imagePullPolicy: {{ .Values.roleLabeler.image.pullPolicy }}
+          command: ["sh", "/scripts/role-labeler.sh"]
+          securityContext:
+            {{- toYaml $v.securityContext | nindent 12 }}
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          resources:
+            {{- toYaml .Values.roleLabeler.resources | nindent 12 }}
+          volumeMounts:
+            - name: run
+              mountPath: /run/valkey-role
+              readOnly: true
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            {{- include "arieotech.serviceAccountTokenVolumeMount" . | nindent 12 }}
+        {{- end }}
+        {{- if .Values.metrics.enabled }}
+        - name: metrics
+          image: {{ include "valkey.image" (list . .Values.metrics.exporter.image) }}
+          imagePullPolicy: {{ .Values.metrics.exporter.image.pullPolicy }}
+          {{- with .Values.metrics.exporter.extraArgs }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml $v.securityContext | nindent 12 }}
+          env:
+            - name: REDIS_ADDR
+              value: "{{ ternary "rediss" "redis" .Values.tls.enabled }}://localhost:{{ $v.port }}"
+            - name: REDIS_USER
+              value: exporter
+            {{- include "valkey.passwordEnv" (list . "exporterPassword" "REDIS_PASSWORD") | nindent 12 }}
+            - name: REDIS_EXPORTER_WEB_LISTEN_ADDRESS
+              value: ":{{ .Values.metrics.exporter.port }}"
+            {{- if .Values.tls.enabled }}
+            - name: REDIS_EXPORTER_TLS_CA_CERT_FILE
+              value: /tls/ca.crt
+            - name: REDIS_EXPORTER_TLS_SERVER_NAME
+              value: localhost
+            {{- if .Values.tls.authClients }}
+            - name: REDIS_EXPORTER_TLS_CLIENT_CERT_FILE
+              value: /tls/tls.crt
+            - name: REDIS_EXPORTER_TLS_CLIENT_KEY_FILE
+              value: /tls/tls.key
+            {{- end }}
+            {{- end }}
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.metrics.exporter.port }}
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: metrics
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.metrics.exporter.resources | nindent 12 }}
+          {{- if .Values.tls.enabled }}
+          volumeMounts:
+            {{- include "valkey.tlsVolumeMount" . | nindent 12 }}
+          {{- end }}
+        {{- end }}
+      volumes:
+        - name: valkey-conf
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: config
+          configMap:
+            name: {{ include "valkey.fullname" . }}-config
+        - name: scripts
+          configMap:
+            name: {{ include "valkey.fullname" . }}-scripts
+            defaultMode: 0555
+        {{- if $replication }}
+        {{- include "arieotech.serviceAccountTokenVolume" . | nindent 8 }}
+        {{- end }}
+        {{- include "valkey.tlsVolume" . | nindent 8 }}
+        {{- if not $v.persistence.enabled }}
+        - name: data
+          emptyDir: {}
+        {{- end }}
+        {{- with $v.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+  {{- if $v.persistence.enabled }}
+  volumeClaimTemplates:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: data
+        labels:
+          {{- include "valkey.componentSelectorLabels" (list . "valkey") | nindent 10 }}
+        {{- $pvcAnn := merge (dict) $v.persistence.annotations (fromYaml (include "valkey.dpdpAnnotations" .)) }}
+        {{- with $pvcAnn }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- toYaml $v.persistence.accessModes | nindent 10 }}
+        {{- with $v.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $v.persistence.size }}
+  {{- end }}

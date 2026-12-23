@@ -1,0 +1,16 @@
+{{- $script := `
+echo "AUTH + PING via the primary Service"
+[ "$(app_cli "$VALKEY_SERVICE" ping)" = "PONG" ]
+key="arieotech:helm-test:$(date +%s)"
+echo "SET / GET round trip"
+[ "$(app_cli "$VALKEY_SERVICE" set "$key" ok EX 60)" = "OK" ]
+[ "$(app_cli "$VALKEY_SERVICE" get "$key")" = "ok" ]
+echo "Unauthenticated access is refused"
+out=$(timeout 10 valkey-cli $(tls_args) -t 3 -h "$VALKEY_SERVICE" -p "$VALKEY_SERVICE_PORT" get "$key" 2>&1 | tr -d '\r' || true)
+case "$out" in
+  *NOAUTH*|*NOPERM*|*WRONGPASS*) echo "refused: $out" ;;
+  *) echo "expected an auth error, got: $out"; exit 1 ;;
+esac
+echo "OK"
+` -}}
+{{ include "valkey.testPod" (list . "connection" $script) }}

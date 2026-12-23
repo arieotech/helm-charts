@@ -1,0 +1,92 @@
+{{- if and .Values.tls.enabled .Values.tls.certManager.enabled }}
+{{- $cm := .Values.tls.certManager -}}
+{{- $fullname := include "valkey.fullname" . -}}
+{{- $ns := include "valkey.nsDomain" . -}}
+{{- if $cm.selfSigned }}
+## Private CA for this release: self-signed root -> CA issuer -> server certificate.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-selfsigned
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}-ca
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+spec:
+  isCA: true
+  commonName: {{ $fullname }}-ca
+  secretName: {{ $fullname }}-ca
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: {{ $fullname }}-selfsigned
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-ca
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+spec:
+  ca:
+    secretName: {{ $fullname }}-ca
+---
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}-tls
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "valkey.labels" . | nindent 4 }}
+spec:
+  secretName: {{ $fullname }}-tls
+  duration: {{ $cm.duration }}
+  renewBefore: {{ $cm.renewBefore }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - server auth
+    - client auth
+  ## Pods connect to each other by IP (Sentinel hands out IPs); Valkey checks the
+  ## chain, not the name. The names below serve clients that do check, and the
+  ## exporter, which connects to localhost.
+  dnsNames:
+    - localhost
+    - {{ $fullname }}
+    - {{ $fullname }}.{{ $ns }}
+    - {{ $fullname }}-read
+    - {{ $fullname }}-read.{{ $ns }}
+    - "*.{{ include "valkey.headless" . }}.{{ $ns }}"
+    {{- if include "valkey.replication" . }}
+    - {{ include "valkey.sentinelName" . }}
+    - {{ include "valkey.sentinelName" . }}.{{ $ns }}
+    - "*.{{ include "valkey.sentinelHeadless" . }}.{{ $ns }}"
+    {{- end }}
+  ipAddresses:
+    - 127.0.0.1
+  issuerRef:
+    {{- if $cm.selfSigned }}
+    name: {{ $fullname }}-ca
+    kind: Issuer
+    group: cert-manager.io
+    {{- else }}
+    {{- toYaml $cm.issuerRef | nindent 4 }}
+    {{- end }}
+{{- end }}
